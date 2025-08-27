@@ -13,6 +13,11 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    
+    // Configure WebSocket adapter for tests
+    const { WsAdapter } = await import('@nestjs/platform-ws');
+    app.useWebSocketAdapter(new WsAdapter(app));
+    
     await app.init();
   });
 

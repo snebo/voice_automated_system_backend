@@ -26,7 +26,7 @@ export class VoiceController {
     const twimlReturnedAt = new Date().toISOString();
     this.logger.log(`TwiML returned at: ${twimlReturnedAt}`);
 
-    res.type('text/xml'); // TwiML markup language header response type
+    res.status(200).type('text/xml'); // TwiML markup language header response type
     res.send(twiml);
   }
 }
