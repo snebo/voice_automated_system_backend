@@ -12,6 +12,7 @@ model Call {
   twilioCallSid     String   @unique
   from              String
   to                String
+  businessName      String @default("Unknown")
   status            String
   answeredAt        DateTime
   endedAt           DateTime?

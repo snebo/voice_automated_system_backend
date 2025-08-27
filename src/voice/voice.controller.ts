@@ -1,4 +1,4 @@
-import { Controller, Get, Logger, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Post, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { VoiceService } from './voice.service';
 
@@ -16,6 +16,16 @@ export class VoiceController {
     };
   }
 
+  @Post('calls/start')
+  async startCall(@Body() body: { to: string; hospital?: string }) {
+    const { to, hospital } = body;
+    this.logger.log(`Starting outbound call to ${to}`);
+
+    const callId = await this.voiceService.initiateCall(to, hospital);
+
+    return { callId };
+  }
+
   @Post('voice/answer')
   // eslint-disable-next-line @typescript-eslint/require-await
   async handleVoiceAnswer(@Res() res: Response) {
@@ -24,7 +34,7 @@ export class VoiceController {
 
     const twiml = this.voiceService.generateAnswerTwiML();
     const twimlReturnedAt = new Date().toISOString();
-    this.logger.log(`TwiML returned at: ${twimlReturnedAt}`);
+    this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
 
     res.status(200).type('text/xml'); // TwiML markup language header response type
     res.send(twiml);

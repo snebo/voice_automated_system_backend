@@ -8,6 +8,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { VoiceData } from 'src/common/interfaces';
 import { Server } from 'ws';
 
 // creating a websock for twilio to stream audio to
@@ -40,12 +41,26 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('media')
   handleMediaEvent(
-    @MessageBody() data: any,
+    @MessageBody() data: VoiceData,
     @ConnectedSocket() client: WebSocket,
   ) {
     const meta = this.clientMetadata.get(client);
-    this.logger.debug(`Received media event from client ${meta?.id}`);
-    this.logger.debug(`Media event metadata: ${JSON.stringify(data)}`);
+
+    // For now, echo silence back (20ms of PCM silence)
+    // PCM 8000Hz, 16-bit, mono = 320 bytes for 20ms
+    const silenceBuffer = Buffer.alloc(320);
+
+    const mediaMessage = {
+      event: 'media',
+      streamSid: data.streamSid,
+      media: {
+        payload: silenceBuffer.toString('base64'),
+      },
+    };
+
+    client.send(JSON.stringify(mediaMessage));
+
+    this.logger.debug(`Echoed silence to client ${meta?.id}`);
   }
 
   @SubscribeMessage('start')
