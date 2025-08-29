@@ -27,12 +27,14 @@ export class VoiceController {
   }
 
   @Post('voice/answer')
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async handleVoiceAnswer(@Res() res: Response) {
+  async handleVoiceAnswer(@Body() body: any, @Res() res: Response) {
     const answeredAt = new Date().toISOString();
     this.logger.log(`Call answered at: ${answeredAt}`);
 
-    const twiml = this.voiceService.generateAnswerTwiML();
+    // Get hospital name from call record using CallSid
+    const hospital = await this.voiceService.getHospitalFromCall(body.CallSid);
+    
+    const twiml = this.voiceService.generateAnswerTwiML(hospital);
     const twimlReturnedAt = new Date().toISOString();
     this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
 

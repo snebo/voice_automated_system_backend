@@ -52,12 +52,31 @@ export class VoiceService {
     }
   }
 
-  generateAnswerTwiML(): string {
+  async getHospitalFromCall(callSid: string): Promise<string | undefined> {
+    if (!callSid) return undefined;
+    
+    try {
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findFirst({
+        where: {
+          twilioCallSid: callSid,
+        },
+        select: {
+          businessName: true,
+        },
+      });
+
+      return call?.businessName === 'Unknown' ? undefined : call?.businessName;
+    } catch (error) {
+      this.logger.error('Failed to get hospital from call:', error);
+      return undefined;
+    }
+  }
+
+  generateAnswerTwiML(hospital?: string): string {
     const twiml = new twilio.twiml.VoiceResponse();
 
-    // Add greeting before connecting stream
-    twiml.say('Hi, one moment...');
-
+    // Connect directly to stream - OpenAI will handle the greeting
     const connect = twiml.connect();
     connect.stream({
       url: `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`,

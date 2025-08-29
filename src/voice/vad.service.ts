@@ -1,0 +1,320 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter } from 'events';
+import { calculateRMS } from './audio-utils';
+import { RealtimeClientService } from './realtime-client.service';
+import { RedisService } from './redis.service';
+
+interface VadSession {
+  callSid: string;
+  streamSid: string;
+  state: 'idle' | 'speech' | 'trailing_silence';
+  speechStartTime?: number;
+  silenceStartTime?: number;
+  silenceTimer?: NodeJS.Timeout; // Timer-driven turn finalization
+  lastRms: number;
+  events: EventEmitter;
+  config: VadConfig;
+}
+
+interface VadConfig {
+  startThreshold: number; // RMS threshold to start speech (0-1)
+  endThreshold: number; // RMS threshold to consider silence (0-1)
+  minSpeechMs: number; // Minimum speech duration to consider valid
+  endSilenceMs: number; // Silence duration to end turn
+  smoothingFactor: number; // RMS smoothing factor (0-1)
+}
+
+@Injectable()
+export class VadService {
+  private readonly logger = new Logger(VadService.name);
+  private sessions = new Map<string, VadSession>();
+
+  private readonly defaultConfig: VadConfig = {
+    startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
+    endThreshold: 0.018, // Lower threshold to avoid cutting off speech
+    minSpeechMs: 200, // Increased minimum speech duration
+    endSilenceMs: 500, // INCREASED: 500ms trailing silence to avoid cutting off words
+    smoothingFactor: 0.4, // More smoothing to reduce noise triggers
+  };
+
+  constructor(
+    private readonly redis: RedisService,
+    private readonly realtimeClient: RealtimeClientService,
+  ) {}
+
+  async startSession(
+    callSid: string,
+    streamSid: string,
+    config?: Partial<VadConfig>,
+  ): Promise<void> {
+    if (this.sessions.has(streamSid)) {
+      this.logger.warn(`VAD session already exists for stream ${streamSid}`);
+      return;
+    }
+
+    const session: VadSession = {
+      callSid,
+      streamSid,
+      state: 'idle',
+      lastRms: 0,
+      events: new EventEmitter(),
+      config: { ...this.defaultConfig, ...config },
+    };
+
+    this.sessions.set(streamSid, session);
+    this.logger.log(`Started VAD session for stream ${streamSid}`);
+  }
+
+  async processAudio(streamSid: string, pcm16: Int16Array): Promise<void> {
+    const session = this.sessions.get(streamSid);
+    if (!session) {
+      return;
+    }
+
+    // Calculate RMS energy
+    const rms = calculateRMS(pcm16);
+
+    // Apply smoothing to reduce noise
+    const smoothedRms =
+      session.config.smoothingFactor * rms +
+      (1 - session.config.smoothingFactor) * session.lastRms;
+    session.lastRms = smoothedRms;
+
+    const now = Date.now();
+
+    // Removed periodic VAD state logging to reduce noise
+
+    switch (session.state) {
+      case 'idle':
+        if (smoothedRms > session.config.startThreshold) {
+          // Speech detected
+          session.state = 'speech';
+          session.speechStartTime = now;
+          session.silenceStartTime = undefined;
+          
+          // Clear any pending silence timer
+          this.clearSilenceTimer(session);
+
+          this.logger.log(`🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`);
+
+          await this.handleSpeechStart(session);
+        }
+        break;
+
+      case 'speech':
+        if (smoothedRms < session.config.endThreshold) {
+          // Potential end of speech - start tracking silence
+          if (!session.silenceStartTime) {
+            session.silenceStartTime = now;
+            this.logger.log(`🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`);
+            
+            // Start the silence timer - this will fire even if no more frames arrive
+            this.startSilenceTimer(session);
+          }
+
+          const silenceDuration = now - session.silenceStartTime;
+          
+          // Removed frequent silence progress logging
+        } else {
+          // Still speaking - cancel pending turn end
+          session.silenceStartTime = undefined;
+          this.clearSilenceTimer(session);
+          
+          // Removed frequent speech resumed logging
+        }
+        break;
+
+      case 'trailing_silence':
+        // This state is for future enhancements - timer handles turn finalization now
+        break;
+    }
+
+    // Check for barge-in conditions
+    await this.checkBargeIn(session, smoothedRms);
+  }
+
+  private async handleSpeechStart(session: VadSession): Promise<void> {
+    // Emit speech start event
+    session.events.emit('speech_start');
+
+    // Publish to Redis
+    await this.redis.publish(
+      `call:${session.callSid}:events`,
+      JSON.stringify({
+        type: 'vad_speech_start',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+
+  private async handleTurnEnd(session: VadSession): Promise<void> {
+    // Removed verbose turn end sequence logging
+    
+    // Emit turn end event
+    session.events.emit('turn_end');
+
+    // Reset barge-in flag when user finishes speaking
+    const flags = await this.redis.getJson<any>(`call:${session.callSid}:flags`);
+    if (flags && flags.bargeIn) {
+      flags.bargeIn = false;
+      await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
+      this.logger.debug(`Reset barge-in flag for call ${session.callSid}`);
+    }
+
+    // Publish to Redis
+    await this.redis.publish(
+      `call:${session.callSid}:events`,
+      JSON.stringify({
+        type: 'vad_turn_end',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+
+    // Removed verbose commit logging
+
+    // Add small delay to ensure all buffered audio is sent to OpenAI
+    // At 100ms chunk size, max 1 chunk might still be buffering
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    // Commit audio segment and request response from OpenAI
+    await this.realtimeClient.commitSegment(session.streamSid);
+    
+    // Removed verbose response request logging
+    await this.realtimeClient.requestResponse(session.streamSid, {
+      style: 'brief',
+    });
+
+    // Removed verbose sequence complete logging
+  }
+
+  private async checkBargeIn(session: VadSession, rms: number): Promise<void> {
+    const flags = await this.redis.getJson<any>(
+      `call:${session.callSid}:flags`,
+    );
+
+    if (!flags || !flags.playing || flags.bargeIn) {
+      // Don't process barge-in if not playing or already in barge-in state
+      return;
+    }
+
+    // Check if user is speaking while bot is playing
+    if (rms > session.config.startThreshold * 1.5) {
+      // Higher threshold for barge-in
+      this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
+
+      // Clear any pending silence timer since user is speaking again
+      this.clearSilenceTimer(session);
+
+      // Cancel ongoing response
+      await this.realtimeClient.cancelResponse(session.streamSid);
+
+      // Publish barge-in command
+      await this.redis.publish(`call:${session.callSid}:cmd`, 'barge-in');
+
+      // Update flags
+      flags.bargeIn = true;
+      flags.playing = false;
+      await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
+
+      // Emit barge-in event
+      session.events.emit('barge_in');
+
+      // Publish to events channel
+      await this.redis.publish(
+        `call:${session.callSid}:events`,
+        JSON.stringify({
+          type: 'barge_in',
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+  }
+
+  stopSession(streamSid: string): void {
+    const session = this.sessions.get(streamSid);
+    if (!session) {
+      return;
+    }
+
+    // Clean up any pending silence timer
+    this.clearSilenceTimer(session);
+
+    this.sessions.delete(streamSid);
+    this.logger.log(`Stopped VAD session for stream ${streamSid}`);
+  }
+
+  // Event handler registration
+  onSpeechStart(streamSid: string, callback: () => void): void {
+    const session = this.sessions.get(streamSid);
+    if (session) {
+      session.events.on('speech_start', callback);
+    }
+  }
+
+  onTurnEnd(streamSid: string, callback: () => void): void {
+    const session = this.sessions.get(streamSid);
+    if (session) {
+      session.events.on('turn_end', callback);
+    }
+  }
+
+  onBargeIn(streamSid: string, callback: () => void): void {
+    const session = this.sessions.get(streamSid);
+    if (session) {
+      session.events.on('barge_in', callback);
+    }
+  }
+
+  // Get current VAD state (for debugging/monitoring)
+  getState(streamSid: string): string | undefined {
+    return this.sessions.get(streamSid)?.state;
+  }
+
+  // Update config on the fly
+  updateConfig(streamSid: string, config: Partial<VadConfig>): void {
+    const session = this.sessions.get(streamSid);
+    if (session) {
+      session.config = { ...session.config, ...config };
+      this.logger.debug(`Updated VAD config for stream ${streamSid}`);
+    }
+  }
+
+  // Timer management helpers for turn finalization
+  private startSilenceTimer(session: VadSession): void {
+    if (session.silenceTimer) {
+      clearTimeout(session.silenceTimer);
+    }
+
+    const waitMs = session.config.endSilenceMs;
+    
+    session.silenceTimer = setTimeout(async () => {
+      
+      // Timer is authoritative - if it fires, we finalize the turn
+      // Check minimum speech duration before finalizing
+      const speechDuration = Date.now() - (session.speechStartTime || Date.now());
+      if (speechDuration >= session.config.minSpeechMs) {
+        this.logger.log(`🎯 ${new Date().toISOString().slice(11, 23)} TURN END (${speechDuration}ms)`);
+        
+        session.state = 'idle';
+        session.speechStartTime = undefined;
+        session.silenceStartTime = undefined;
+        session.silenceTimer = undefined;
+        
+        await this.handleTurnEnd(session);
+      } else {
+        this.logger.warn(`Timer fired but speech too short (${speechDuration}ms < ${session.config.minSpeechMs}ms), treating as noise - this might explain empty transcripts`);
+        session.state = 'idle';
+        session.speechStartTime = undefined;
+        session.silenceStartTime = undefined;
+        session.silenceTimer = undefined;
+      }
+    }, waitMs);
+  }
+
+  private clearSilenceTimer(session: VadSession): void {
+    if (session.silenceTimer) {
+      clearTimeout(session.silenceTimer);
+      session.silenceTimer = undefined;
+    }
+  }
+}
