@@ -16,6 +16,8 @@ interface RealtimeSession {
   isConnected: boolean;
   audioBuffer: Buffer[];
   streamAudioBuffers: Map<string, Buffer[]>; // Per-stream audio buffers
+  responseInProgress: boolean; // Track if OpenAI is generating a response
+  responseId?: string; // Track the current response ID
 }
 
 @Injectable()
@@ -112,6 +114,8 @@ export class RealtimeClientService {
       isConnected: false,
       audioBuffer: [],
       streamAudioBuffers: new Map([[streamSid, []]]),
+      responseInProgress: false,
+      responseId: undefined,
     };
 
     this.sessions.set(callSid, session);
@@ -162,7 +166,7 @@ export class RealtimeClientService {
           instructions: `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
           voice: 'marin', // Natural conversational voice
           input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
-          output_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
+          output_audio_format: 'pcm16', // High quality 24kHz, convert to μ-law later
           input_audio_transcription: {
             model: 'whisper-1',
           },
@@ -180,7 +184,8 @@ export class RealtimeClientService {
 
       // Request initial greeting response
       setTimeout(() => {
-        if (session.ws.readyState === session.ws.OPEN) {
+        if (session.ws.readyState === session.ws.OPEN && !session.responseInProgress) {
+          session.responseInProgress = true;
           const greetingRequest = {
             type: 'response.create',
             response: {
@@ -193,7 +198,7 @@ export class RealtimeClientService {
           session.ws.send(JSON.stringify(greetingRequest));
           this.logger.log(`Requested initial greeting for stream ${streamSid}`);
         }
-      }, 100); // Small delay to ensure session is ready
+      }, 500); // Increased delay to ensure WebSocket is fully ready
     });
 
     ws.on('message', async (data: WebSocket.Data) => {
@@ -394,6 +399,14 @@ export class RealtimeClientService {
       return;
     }
 
+    // Check if response is already in progress
+    if (session.responseInProgress) {
+      this.logger.warn(`Response already in progress for call ${callSid}, skipping request`);
+      return;
+    }
+
+    session.responseInProgress = true;
+    
     const responseMessage = {
       type: 'response.create',
       response: {
@@ -413,6 +426,7 @@ export class RealtimeClientService {
         `WebSocket not open during response request for stream ${streamSid}`,
       );
       session.isConnected = false;
+      session.responseInProgress = false; // Reset on error
     }
   }
 
@@ -660,7 +674,7 @@ export class RealtimeClientService {
         break;
 
       case 'response.audio.delta':
-        // Handle TTS audio chunks (g711_ulaw format, ready for Twilio)
+        // Handle TTS audio chunks (now PCM16 format, need to convert to μ-law)
         if (message.delta) {
           // Check if we're in IVR mode - if so, suppress OpenAI responses
           const ivrModeTts = await this.redis.get(
@@ -671,11 +685,14 @@ export class RealtimeClientService {
             break;
           }
 
-          const muLawBuffer = Buffer.from(message.delta, 'base64');
+          const pcm16Buffer = Buffer.from(message.delta, 'base64');
+          
+          // Convert PCM16 (24kHz) to μ-law (8kHz) for Twilio
+          const muLawBuffer = await this.convertPcm16ToMuLaw(pcm16Buffer);
 
           session.events.emit('tts_chunk', muLawBuffer);
 
-          // Handle through TtsPlayerService (no conversion needed)
+          // Handle through TtsPlayerService
           await this.handleTtsChunk(
             session.callSid,
             session.currentStreamSid,
@@ -702,10 +719,31 @@ export class RealtimeClientService {
         this.logger.error(
           `⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`,
         );
+        
+        // Reset response state on error (especially for "conversation_already_has_active_response")
+        if (session && message.error?.code === 'conversation_already_has_active_response') {
+          this.logger.warn(`Resetting response state due to concurrent response error for call ${callSid}`);
+          session.responseInProgress = false;
+          session.responseId = undefined;
+        }
         break;
 
       case 'response.output_item.added':
+        // Track response ID for state management
+        if (message.response_id && session) {
+          session.responseId = message.response_id;
+        }
+        break;
+        
       case 'response.done':
+        // Reset response state when response completes
+        if (session) {
+          session.responseInProgress = false;
+          session.responseId = undefined;
+          this.logger.debug(`Response completed for call ${callSid}`);
+        }
+        break;
+        
       case 'conversation.item.created':
       case 'input_audio_buffer.committed':
         // Removed verbose response/conversation logging
@@ -784,6 +822,54 @@ export class RealtimeClientService {
     const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('tts_chunk', callback);
+    }
+  }
+
+  private async convertPcm16ToMuLaw(pcm16Buffer: Buffer): Promise<Buffer> {
+    try {
+      // PCM16 from OpenAI is 24kHz, 16-bit, mono
+      // Need to downsample to 8kHz and convert to μ-law
+      
+      const { spawn } = await import('child_process');
+      
+      return new Promise((resolve, reject) => {
+        const ffmpeg = spawn('ffmpeg', [
+          '-f', 's16le',           // Input format: signed 16-bit little-endian
+          '-ar', '24000',          // Input sample rate: 24kHz  
+          '-ac', '1',              // Input channels: mono
+          '-i', 'pipe:0',          // Input from stdin
+          '-f', 'mulaw',           // Output format: μ-law
+          '-ar', '8000',           // Output sample rate: 8kHz
+          '-ac', '1',              // Output channels: mono
+          'pipe:1'                 // Output to stdout
+        ]);
+
+        const chunks: Buffer[] = [];
+        
+        ffmpeg.stdout.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        
+        ffmpeg.on('close', (code) => {
+          if (code === 0) {
+            resolve(Buffer.concat(chunks));
+          } else {
+            reject(new Error(`ffmpeg exited with code ${code}`));
+          }
+        });
+        
+        ffmpeg.on('error', (error) => {
+          reject(error);
+        });
+        
+        // Write PCM16 data to ffmpeg
+        ffmpeg.stdin.write(pcm16Buffer);
+        ffmpeg.stdin.end();
+      });
+    } catch (error) {
+      this.logger.error(`Error converting PCM16 to μ-law: ${error.message}`);
+      // Fallback: return original buffer (will cause audio issues but won't crash)
+      return pcm16Buffer;
     }
   }
 }
