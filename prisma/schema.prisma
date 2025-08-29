@@ -21,6 +21,7 @@ model Call {
   updatedAt         DateTime @updatedAt
   
   transcripts       Transcript[]
+  ivrSteps          IvrStep[]
   
   @@index([twilioCallSid])
   @@index([createdAt])
@@ -38,4 +39,20 @@ model Transcript {
   
   @@index([callId])
   @@index([timestamp])
+}
+
+model IvrStep {
+  id            String   @id @default(cuid())
+  callId        String
+  seq           Int
+  inputType     String   // 'dtmf' | 'speech' | 'system'
+  inputValue    String?  // '2' | 'operator' | 'wait:1500'
+  promptText    String?
+  matchedRule   String?  // key of rule used (e.g., "admin_press_2")
+  decisionScore Float?   // 0..1
+  createdAt     DateTime @default(now())
+
+  Call          Call     @relation(fields: [callId], references: [id])
+  
+  @@index([callId, seq])
 }

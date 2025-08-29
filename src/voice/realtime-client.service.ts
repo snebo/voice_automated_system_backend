@@ -4,30 +4,48 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
+import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 
 interface RealtimeSession {
   ws: WebSocket;
   callSid: string;
-  streamSid: string;
+  currentStreamSid: string;
   events: EventEmitter;
   isConnected: boolean;
   audioBuffer: Buffer[];
+  streamAudioBuffers: Map<string, Buffer[]>; // Per-stream audio buffers
 }
 
 @Injectable()
 export class RealtimeClientService {
   private readonly logger = new Logger(RealtimeClientService.name);
-  private sessions = new Map<string, RealtimeSession>();
+  private sessions = new Map<string, RealtimeSession>(); // Keyed by callSid
+  private streamToCall = new Map<string, string>(); // Maps streamSid -> callSid
 
   constructor(
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
+    private readonly ivrOrchestrator: IvrOrchestratorService,
+    private readonly coldStartService: ColdStartService,
   ) {}
 
-  async start(callSid: string, streamSid: string, hospital?: string): Promise<void> {
-    if (this.sessions.has(streamSid)) {
-      this.logger.warn(`Session already exists for stream ${streamSid}`);
+  async start(
+    callSid: string,
+    streamSid: string,
+    hospital?: string,
+  ): Promise<void> {
+    // Check if we already have a session for this call
+    const existingSession = this.sessions.get(callSid);
+    if (existingSession) {
+      // Reassociate with new stream
+      this.logger.log(
+        `Reassociating existing session for call ${callSid} with new stream ${streamSid}`,
+      );
+      existingSession.currentStreamSid = streamSid;
+      existingSession.streamAudioBuffers.set(streamSid, []);
+      this.streamToCall.set(streamSid, callSid);
       return;
     }
 
@@ -36,11 +54,19 @@ export class RealtimeClientService {
       throw new Error('OPENAI_API_KEY is not configured');
     }
 
+    // Validate API key format
+    if (!apiKey.startsWith('sk-')) {
+      this.logger.error(
+        `Invalid OpenAI API key format - should start with 'sk-'`,
+      );
+      throw new Error('Invalid OpenAI API key format');
+    }
+
     const model = this.configService.get(
       'OPENAI_REALTIME_MODEL',
       'gpt-4o-realtime-preview-2024-12-17',
     );
-    
+
     this.logger.log(`🔧 Using OpenAI model: ${model}`);
 
     this.logger.log(
@@ -49,43 +75,92 @@ export class RealtimeClientService {
 
     // Create WebSocket connection to OpenAI with model parameter
     const wsUrl = `wss://api.openai.com/v1/realtime?model=${model}`;
-    this.logger.debug(`Connecting to OpenAI Realtime: ${wsUrl}`);
+    this.logger.log(`Connecting to OpenAI Realtime: ${wsUrl}`);
+    this.logger.debug(
+      `Using API key: ${apiKey ? `${apiKey.substring(0, 10)}...` : 'MISSING'}`,
+    );
+
     const ws = new WebSocket(wsUrl, {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'OpenAI-Beta': 'realtime=v1',
       },
+      handshakeTimeout: 30000, // 30 second timeout
     });
+
+    this.logger.log(
+      `WebSocket created, readyState: ${ws.readyState} (CONNECTING=0, OPEN=1, CLOSING=2, CLOSED=3)`,
+    );
+
+    // Add immediate state monitoring
+    const stateMonitor = setInterval(() => {
+      if (session?.isConnected) {
+        clearInterval(stateMonitor);
+        return;
+      }
+      this.logger.debug(
+        `WebSocket state check - readyState: ${ws.readyState}, connected: ${session?.isConnected || false}`,
+      );
+    }, 2000);
 
     const events = new EventEmitter();
     const session: RealtimeSession = {
       ws,
       callSid,
-      streamSid,
+      currentStreamSid: streamSid,
       events,
       isConnected: false,
       audioBuffer: [],
+      streamAudioBuffers: new Map([[streamSid, []]]),
     };
 
-    this.sessions.set(streamSid, session);
+    this.sessions.set(callSid, session);
+    this.streamToCall.set(streamSid, callSid);
+
+    this.logger.log(
+      `Created session mapping: stream ${streamSid} -> call ${callSid}`,
+    );
+
+    // Set up connection timeout
+    this.logger.debug(`Setting up 30s connection timeout for call ${callSid}`);
+    const connectionTimeout = setTimeout(() => {
+      if (!session.isConnected) {
+        this.logger.error(
+          `OpenAI WebSocket connection timeout after 30s for call ${callSid}`,
+        );
+        this.logger.error(
+          `Final WebSocket state: ${ws.readyState}, URL: ${wsUrl}`,
+        );
+        clearInterval(stateMonitor);
+        ws.terminate();
+        this.sessions.delete(callSid);
+        this.streamToCall.delete(streamSid);
+      }
+    }, 30000);
 
     // Set up WebSocket event handlers
     ws.on('open', () => {
-      this.logger.log(`OpenAI WebSocket connected for stream ${streamSid}`);
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
+      this.logger.log(
+        `🟢 OpenAI WebSocket successfully connected for call ${callSid} (stream ${streamSid})`,
+      );
       session.isConnected = true;
 
+      // Process any buffered audio now that we're connected
+      this.processBufferedAudio(callSid, streamSid);
+
       // Send session configuration
-      const greetingInstruction = hospital 
-        ? `Start the conversation by saying "Hello, am I speaking with ${hospital}?" then continue as a helpful AI assistant.` 
+      const greetingInstruction = hospital
+        ? `Start the conversation by saying "Hello, am I speaking with ${hospital}?" then continue as a helpful AI assistant.`
         : 'Start the conversation by saying "Hello" then continue as a helpful AI assistant.';
-      
+
       const sessionConfig = {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions:
-            `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
-          voice: 'ash', // Natural conversational voice
+          instructions: `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
+          voice: 'marin', // Natural conversational voice
           input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
           output_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
           input_audio_transcription: {
@@ -97,10 +172,12 @@ export class RealtimeClientService {
         },
       };
 
-      this.logger.log(`🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`);
+      this.logger.log(
+        `🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`,
+      );
       ws.send(JSON.stringify(sessionConfig));
       this.logger.debug(`Sent session config for stream ${streamSid}`);
-      
+
       // Request initial greeting response
       setTimeout(() => {
         if (session.ws.readyState === session.ws.OPEN) {
@@ -108,7 +185,7 @@ export class RealtimeClientService {
             type: 'response.create',
             response: {
               modalities: ['text', 'audio'],
-              instructions: hospital 
+              instructions: hospital
                 ? `Say "Hello, am I speaking with ${hospital}?" in a friendly tone.`
                 : 'Say "Hello" in a friendly tone.',
             },
@@ -122,31 +199,67 @@ export class RealtimeClientService {
     ws.on('message', async (data: WebSocket.Data) => {
       try {
         const message = JSON.parse(data.toString());
-        await this.handleRealtimeMessage(streamSid, message);
+        await this.handleRealtimeMessage(callSid, message);
       } catch (error) {
         this.logger.error(`Error parsing OpenAI message: ${error}`);
       }
     });
 
     ws.on('error', (error) => {
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
       this.logger.error(
-        `OpenAI WebSocket error for stream ${streamSid}: ${error.message}`,
+        `🔴 OpenAI WebSocket error for call ${callSid} (stream ${streamSid}): ${error.message}`,
       );
       this.logger.error(`WebSocket error stack: ${error.stack}`);
-      session.isConnected = false;
+      this.logger.error(`WebSocket readyState at error: ${ws.readyState}`);
+
+      // Check if this is a connection error vs runtime error
+      if (!session.isConnected) {
+        this.logger.error(
+          `Connection failed during handshake for call ${callSid}`,
+        );
+        this.sessions.delete(callSid);
+        this.streamToCall.delete(streamSid);
+      } else {
+        session.isConnected = false;
+      }
     });
 
-    ws.on('close', () => {
-      this.logger.log(`OpenAI WebSocket closed for stream ${streamSid}`);
+    ws.on('close', (code, reason) => {
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
+      this.logger.log(
+        `🔴 OpenAI WebSocket closed for call ${callSid} (stream ${streamSid}), code: ${code}, reason: ${reason || 'no reason provided'}`,
+      );
       session.isConnected = false;
-      this.sessions.delete(streamSid);
+      this.sessions.delete(callSid); // FIX: Use callSid instead of streamSid
     });
   }
 
   async appendAudio(streamSid: string, muLawBuffer: Buffer): Promise<void> {
-    const session = this.sessions.get(streamSid);
-    if (!session || !session.isConnected) {
-      this.logger.warn(`Cannot append audio: session not found or not connected for stream ${streamSid}`);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      this.logger.warn(
+        `No call mapping found for stream ${streamSid}. Available mappings: ${Array.from(this.streamToCall.keys()).join(', ')}`,
+      );
+      return;
+    }
+    const session = this.sessions.get(callSid);
+    if (!session) {
+      this.logger.warn(
+        `No session found for call ${callSid} (stream ${streamSid})`,
+      );
+      return;
+    }
+    if (!session.isConnected) {
+      this.logger.debug(
+        `Session not yet connected for call ${callSid} (stream ${streamSid}), buffering audio`,
+      );
+      // Buffer audio until connection is ready
+      const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
+      streamBuffer.push(muLawBuffer);
+      session.streamAudioBuffers.set(streamSid, streamBuffer);
       return;
     }
 
@@ -158,10 +271,20 @@ export class RealtimeClientService {
     // For g711_ulaw, send raw μ-law data directly to OpenAI
     // 200ms at 8kHz = 1600 bytes of μ-law data (increased for better transcription)
     const bytesPerChunk = 1600; // 200ms at 8kHz (better for speech recognition)
-    
-    // Add to buffer (but now it's a Buffer array, not Int16Array)
-    session.audioBuffer = session.audioBuffer || [];
-    session.audioBuffer.push(muLawBuffer);
+
+    // Add to the current stream's buffer
+    const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
+    streamBuffer.push(muLawBuffer);
+    session.streamAudioBuffers.set(streamSid, streamBuffer);
+
+    // Also update the main audio buffer if this is the current stream
+    if (streamSid === session.currentStreamSid) {
+      session.audioBuffer = session.audioBuffer || [];
+      session.audioBuffer.push(muLawBuffer);
+    } else {
+      // Different stream, don't process audio
+      return;
+    }
 
     // Calculate total buffered bytes
     const totalBytes = session.audioBuffer.reduce(
@@ -185,20 +308,31 @@ export class RealtimeClientService {
       };
 
       // Removed verbose audio send logging
-      
+
       if (session.ws.readyState === session.ws.OPEN) {
         session.ws.send(JSON.stringify(audioMessage));
       } else {
-        this.logger.error(`WebSocket not open for stream ${streamSid}, readyState: ${session.ws.readyState}`);
+        this.logger.error(
+          `WebSocket not open for stream ${streamSid}, readyState: ${session.ws.readyState}`,
+        );
         session.isConnected = false;
       }
     }
   }
 
   async commitSegment(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      this.logger.warn(
+        `No call mapping found for stream ${streamSid} in commitSegment`,
+      );
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
-      this.logger.warn(`Cannot commit segment: session not found or not connected for stream ${streamSid}`);
+      this.logger.warn(
+        `Cannot commit segment: session not found or not connected for call ${callSid} (stream ${streamSid})`,
+      );
       return;
     }
 
@@ -218,11 +352,13 @@ export class RealtimeClientService {
           audio: audioBase64,
         };
         // Removed verbose audio quality logging
-        
+
         if (session.ws.readyState === session.ws.OPEN) {
           session.ws.send(JSON.stringify(audioMessage));
         } else {
-          this.logger.error(`WebSocket not open during flush for stream ${streamSid}`);
+          this.logger.error(
+            `WebSocket not open during flush for stream ${streamSid}`,
+          );
           session.isConnected = false;
           return;
         }
@@ -238,7 +374,9 @@ export class RealtimeClientService {
       session.ws.send(JSON.stringify(commitMessage));
       // Removed verbose commit logging
     } else {
-      this.logger.error(`WebSocket not open during commit for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during commit for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
@@ -247,7 +385,11 @@ export class RealtimeClientService {
     streamSid: string,
     options?: { style?: 'brief' | 'detailed' },
   ): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
       return;
     }
@@ -267,13 +409,19 @@ export class RealtimeClientService {
       session.ws.send(JSON.stringify(responseMessage));
       this.logger.debug(`Requested response for stream ${streamSid}`);
     } else {
-      this.logger.error(`WebSocket not open during response request for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during response request for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
 
   async cancelResponse(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
       return;
     }
@@ -286,30 +434,132 @@ export class RealtimeClientService {
       session.ws.send(JSON.stringify(cancelMessage));
       this.logger.debug(`Cancelled response for stream ${streamSid}`);
     } else {
-      this.logger.error(`WebSocket not open during cancellation for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during cancellation for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
 
+  async switchStream(
+    callSid: string,
+    oldStreamSid: string,
+    newStreamSid: string,
+  ): Promise<void> {
+    const session = this.sessions.get(callSid);
+    if (!session) {
+      this.logger.warn(
+        `No session found for call ${callSid} during stream switch`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `Switching stream for call ${callSid}: ${oldStreamSid} -> ${newStreamSid}`,
+    );
+
+    // Update the current stream
+    session.currentStreamSid = newStreamSid;
+
+    // Initialize buffer for new stream
+    session.streamAudioBuffers.set(newStreamSid, []);
+
+    // Update stream mapping
+    this.streamToCall.delete(oldStreamSid);
+    this.streamToCall.set(newStreamSid, callSid);
+
+    // Clean up old stream's buffer after a delay (in case of late packets)
+    setTimeout(() => {
+      session.streamAudioBuffers.delete(oldStreamSid);
+    }, 5000);
+  }
+
+  private processBufferedAudio(callSid: string, streamSid: string): void {
+    const session = this.sessions.get(callSid);
+    if (!session || !session.isConnected) {
+      return;
+    }
+
+    const bufferedAudio = session.streamAudioBuffers.get(streamSid) || [];
+    if (bufferedAudio.length > 0) {
+      this.logger.log(
+        `Processing ${bufferedAudio.length} buffered audio chunks for call ${callSid} (stream ${streamSid})`,
+      );
+
+      // Move buffered audio to main buffer for processing
+      session.audioBuffer.push(...bufferedAudio);
+
+      // Clear the stream buffer
+      session.streamAudioBuffers.set(streamSid, []);
+
+      // Process the buffered audio immediately
+      this.processPendingAudio(session);
+    }
+  }
+
+  private processPendingAudio(session: RealtimeSession): void {
+    if (session.audioBuffer.length === 0) {
+      return;
+    }
+
+    // Use the same chunking logic as the regular appendAudio
+    const bytesPerChunk = 1600; // 200ms at 8kHz
+    const totalBytes = session.audioBuffer.reduce(
+      (sum, buf) => sum + buf.length,
+      0,
+    );
+
+    if (totalBytes >= bytesPerChunk) {
+      const combined = Buffer.concat(session.audioBuffer);
+      session.audioBuffer = [];
+
+      const audioBase64 = combined.toString('base64');
+      const audioMessage = {
+        type: 'input_audio_buffer.append',
+        audio: audioBase64,
+      };
+
+      if (session.ws.readyState === session.ws.OPEN) {
+        session.ws.send(JSON.stringify(audioMessage));
+        this.logger.debug(
+          `Sent ${combined.length} bytes of buffered audio to OpenAI`,
+        );
+      }
+    }
+  }
+
   async close(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+
+    const session = this.sessions.get(callSid);
     if (!session) {
       return;
     }
 
+    // Only close if this is the final stream for the call
     if (session.ws.readyState === WebSocket.OPEN) {
       session.ws.close();
     }
 
-    this.sessions.delete(streamSid);
-    this.logger.log(`Closed OpenAI session for stream ${streamSid}`);
+    // Clean up all mappings
+    this.sessions.delete(callSid);
+    for (const [sid, cid] of this.streamToCall.entries()) {
+      if (cid === callSid) {
+        this.streamToCall.delete(sid);
+      }
+    }
+
+    this.logger.log(`Closed OpenAI session for call ${callSid}`);
   }
 
   private async handleRealtimeMessage(
-    streamSid: string,
+    callSid: string,
     message: any,
   ): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const session = this.sessions.get(callSid);
     if (!session) {
       return;
     }
@@ -329,13 +579,19 @@ export class RealtimeClientService {
 
       case 'conversation.item.input_audio_transcription.completed':
         const transcript = message.transcript;
-        
+
         // Check for empty or missing transcript
         if (!transcript || transcript.trim() === '') {
-          this.logger.error(`🎤 EMPTY TRANSCRIPT for stream ${streamSid}! Duration: ${message.usage?.seconds}s. This will cause AI to respond with random context.`);
-          this.logger.warn(`🎤 Empty transcript details: ${JSON.stringify(message, null, 2)}`);
+          this.logger.error(
+            `🎤 EMPTY TRANSCRIPT for call ${callSid}! Duration: ${message.usage?.seconds}s. This will cause AI to respond with random context.`,
+          );
+          this.logger.warn(
+            `🎤 Empty transcript details: ${JSON.stringify(message, null, 2)}`,
+          );
         } else {
-          this.logger.log(`🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`);
+          this.logger.log(
+            `🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`,
+          );
         }
 
         // Store final transcript
@@ -344,6 +600,24 @@ export class RealtimeClientService {
           transcript || '',
           7200,
         );
+
+        // Always forward transcripts to IVR orchestrator for detection/processing
+        if (transcript) {
+          // Get call ID from database
+          const prisma = this.coldStartService.getPrismaClient();
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            await this.ivrOrchestrator.handleAsrFinal(
+              session.callSid,
+              call.id,
+              transcript,
+            );
+          }
+        }
 
         // Publish event
         await this.redis.publish(
@@ -359,25 +633,55 @@ export class RealtimeClientService {
         break;
 
       case 'conversation.item.input_audio_transcription.delta':
-        // Removed verbose partial transcript logging
+        // Always forward partial transcripts to IVR for detection/processing
+        const partialTranscript = message.delta;
+        if (partialTranscript) {
+          // Get call ID from database
+          const prisma = this.coldStartService.getPrismaClient();
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            await this.ivrOrchestrator.handleAsrPartial(
+              session.callSid,
+              call.id,
+              partialTranscript,
+            );
+          }
+        }
         break;
 
       case 'conversation.item.input_audio_transcription.failed':
         this.logger.error(
-          `Transcription failed for stream ${streamSid}: ${message.error}`,
+          `Transcription failed for call ${callSid}: ${message.error}`,
         );
         break;
 
       case 'response.audio.delta':
         // Handle TTS audio chunks (g711_ulaw format, ready for Twilio)
         if (message.delta) {
+          // Check if we're in IVR mode - if so, suppress OpenAI responses
+          const ivrModeTts = await this.redis.get(
+            `call:${session.callSid}:ivr:mode`,
+          );
+          if (ivrModeTts === 'on') {
+            // Suppress OpenAI TTS during IVR mode
+            break;
+          }
+
           const muLawBuffer = Buffer.from(message.delta, 'base64');
 
           session.events.emit('tts_chunk', muLawBuffer);
 
           // Handle through TtsPlayerService (no conversion needed)
-          await this.handleTtsChunk(session.callSid, streamSid, muLawBuffer);
-          
+          await this.handleTtsChunk(
+            session.callSid,
+            session.currentStreamSid,
+            muLawBuffer,
+          );
+
           // Removed verbose TTS chunk logging
         }
         break;
@@ -389,11 +693,15 @@ export class RealtimeClientService {
 
       case 'response.audio_transcript.done':
         // Handle complete text response
-        this.logger.log(`🤖 ${new Date().toISOString().slice(11, 23)} AI: "${message.transcript}"`);
+        this.logger.log(
+          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${message.transcript}"`,
+        );
         break;
 
       case 'error':
-        this.logger.error(`⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`);
+        this.logger.error(
+          `⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`,
+        );
         break;
 
       case 'response.output_item.added':
@@ -402,9 +710,9 @@ export class RealtimeClientService {
       case 'input_audio_buffer.committed':
         // Removed verbose response/conversation logging
         break;
-      
+
       default:
-        // Removed verbose unhandled message logging
+      // Removed verbose unhandled message logging
     }
   }
 
@@ -453,21 +761,27 @@ export class RealtimeClientService {
     streamSid: string,
     callback: (text: string, confidence?: number) => void,
   ): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('partial', callback);
     }
   }
 
   onFinal(streamSid: string, callback: (text: string) => void): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('final', callback);
     }
   }
 
   onTtsChunk(streamSid: string, callback: (pcm16: Int16Array) => void): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('tts_chunk', callback);
     }

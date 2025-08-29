@@ -8,6 +8,10 @@ import { VoiceService } from './voice.service';
 import { RealtimeClientService } from './realtime-client.service';
 import { TtsPlayerService } from './tts-player.service';
 import { VadService } from './vad.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { IvrLoggerService } from './services/ivr-logger.service';
+import { TwilioService } from './services/twilio.service';
+import { TextToSpeechService } from './services/text-to-speech.service';
 
 @Module({
   imports: [ConfigModule],
@@ -20,6 +24,10 @@ import { VadService } from './vad.service';
     RealtimeClientService,
     TtsPlayerService,
     VadService,
+    IvrOrchestratorService,
+    IvrLoggerService,
+    TwilioService,
+    TextToSpeechService,
   ],
   exports: [
     ColdStartService,
@@ -27,6 +35,10 @@ import { VadService } from './vad.service';
     RealtimeClientService,
     TtsPlayerService,
     VadService,
+    IvrOrchestratorService,
+    IvrLoggerService,
+    TwilioService,
+    TextToSpeechService,
   ],
 })
 export class VoiceModule {}

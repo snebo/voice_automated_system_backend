@@ -18,6 +18,8 @@ import { RedisService } from './redis.service';
 import { TtsPlayerService } from './tts-player.service';
 import { VadService } from './vad.service';
 import { VoiceService } from './voice.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { ColdStartService } from './cold-start.service';
 
 // creating a websock for twilio to stream audio to
 @WebSocketGateway({
@@ -47,6 +49,8 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @Inject(TtsPlayerService) private readonly ttsPlayer: TtsPlayerService,
     @Inject(VadService) private readonly vad: VadService,
     @Inject(VoiceService) private readonly voiceService: VoiceService,
+    @Inject(IvrOrchestratorService) private readonly ivrOrchestrator: IvrOrchestratorService,
+    @Inject(ColdStartService) private readonly coldStartService: ColdStartService,
   ) {}
 
   // when a client connects to the websocket
@@ -78,6 +82,12 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
           case 'stop':
             await this.handleStopEvent(message, client);
             break;
+          case 'dtmf':
+            await this.handleDtmfEvent(message, client);
+            break;
+          case 'mark':
+            await this.handleMarkEvent(message, client);
+            break;
           default:
             this.logger.debug(`Unknown event type: ${message.event}`);
         }
@@ -97,6 +107,47 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     this.clientMetadata.delete(client); // remove client from metadata
+  }
+
+  async handleDtmfEvent(data: any, client: WebSocket) {
+    const meta = this.clientMetadata.get(client);
+    
+    if (!meta?.callSid) {
+      this.logger.warn('Received DTMF event without call context');
+      return;
+    }
+
+    const digit = data.dtmf?.digit;
+    if (!digit) {
+      this.logger.warn('DTMF event missing digit');
+      return;
+    }
+
+    this.logger.log(`DTMF received: ${digit} for call ${meta.callSid}`);
+    
+    // Get call ID from database
+    const prisma = this.coldStartService.getPrismaClient();
+    const call = await prisma.call.findUnique({
+      where: { twilioCallSid: meta.callSid },
+      select: { id: true },
+    });
+
+    if (call) {
+      await this.ivrOrchestrator.handleDtmfInbound(meta.callSid, call.id, digit);
+    }
+  }
+
+  async handleMarkEvent(data: any, client: WebSocket) {
+    const meta = this.clientMetadata.get(client);
+    
+    if (!meta?.callSid) {
+      return;
+    }
+
+    const markName = data.mark?.name;
+    if (markName) {
+      this.logger.debug(`Mark received: ${markName} for call ${meta.callSid}`);
+    }
   }
 
   // Remove @SubscribeMessage decorator - we're handling raw messages
@@ -207,13 +258,41 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Get hospital name from call record
       const hospital = await this.voiceService.getHospitalFromCall(callSid);
       
-      // Start OpenAI Realtime session with hospital context
-      await this.realtimeClient.start(callSid, streamSid, hospital);
+      // Check if this is a stream restart (for IVR)
+      const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
+      const previousStreamSid = await this.redis.get(`call:${callSid}:previousStreamSid`);
+      
+      if (expectingRestart === '1') {
+        // Get call ID from database
+        const prisma = this.coldStartService.getPrismaClient();
+        const call = await prisma.call.findUnique({
+          where: { twilioCallSid: callSid },
+          select: { id: true },
+        });
+        
+        if (call) {
+          await this.ivrOrchestrator.handleStreamRestart(callSid, call.id, streamSid);
+        }
+        
+        // Clean up any orphaned TTS loops for this call before starting new one
+        this.ttsPlayer.stopLoopsForCall(callSid);
+        
+        // Switch the existing OpenAI session to the new stream
+        if (previousStreamSid) {
+          await this.realtimeClient.switchStream(callSid, previousStreamSid, streamSid);
+        }
+      } else {
+        // Start new OpenAI Realtime session with hospital context (first connection)
+        await this.realtimeClient.start(callSid, streamSid, hospital);
+      }
+      
+      // Store current stream as previous for next restart
+      await this.redis.set(`call:${callSid}:previousStreamSid`, streamSid, 7200);
       
       // Start VAD session
       await this.vad.startSession(callSid, streamSid);
 
-      // Spawn TTS player loop
+      // Spawn TTS player loop (new WebSocket connection requires new loop)
       this.ttsPlayer.playLoop(callSid, streamSid, client).catch((err) => {
         this.logger.error(`TTS Player loop error: ${err.message}`);
       });
@@ -229,6 +308,20 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const meta = this.clientMetadata.get(client);
     this.logger.log(`Stream stopped for client ${meta?.id}`);
 
+    // Check if this is an expected stop for IVR
+    if (meta?.callSid) {
+      const expectingRestart = await this.redis.get(`call:${meta.callSid}:ivr:expectingRestart`);
+      if (expectingRestart === '1') {
+        this.logger.log(`Expected stream stop for IVR digits send on call ${meta.callSid}`);
+        // Don't cleanup OpenAI session, just stop VAD and TTS for this stream
+        if (meta.streamSid) {
+          this.vad.stopSession(meta.streamSid);
+          this.ttsPlayer.stopLoop(meta.streamSid);
+        }
+        return;
+      }
+    }
+
     if (meta?.callSid && meta?.streamSid) {
       await this.cleanupCall(meta.callSid, meta.streamSid);
     }
@@ -236,7 +329,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private async cleanupCall(callSid: string, streamSid: string) {
     try {
-      // Close OpenAI Realtime session
+      // Close OpenAI Realtime session (only on final disconnect)
       await this.realtimeClient.close(streamSid);
       
       // Stop VAD session
@@ -245,6 +338,9 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Stop TTS player
       this.ttsPlayer.stopLoop(streamSid);
 
+      // Clean up IVR
+      await this.ivrOrchestrator.cleanup(callSid);
+      
       // Clean up Redis keys
       const keysToDelete = [
         `call:${callSid}:streamSid`,

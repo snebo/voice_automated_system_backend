@@ -167,6 +167,20 @@ export class TtsPlayerService {
     this.playerLoops.delete(streamSid);
   }
 
+  // Stop all loops for a specific call (useful during stream switches)
+  stopLoopsForCall(callSid: string): void {
+    let stoppedCount = 0;
+    for (const [streamSid, loop] of this.playerLoops.entries()) {
+      if (loop.callSid === callSid) {
+        this.stopLoop(streamSid);
+        stoppedCount++;
+      }
+    }
+    if (stoppedCount > 0) {
+      this.logger.log(`Stopped ${stoppedCount} TTS player loop(s) for call ${callSid}`);
+    }
+  }
+
   // Utility to check if a stream is actively playing
   async isPlaying(streamSid: string): Promise<boolean> {
     const loop = this.playerLoops.get(streamSid);

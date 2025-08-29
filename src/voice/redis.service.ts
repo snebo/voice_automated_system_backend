@@ -139,6 +139,17 @@ export class RedisService implements OnModuleDestroy {
     await this.kvClient.setex(key, seconds, value);
   }
 
+  // Increment counter
+  async incr(key: string): Promise<number> {
+    return this.kvClient.incr(key);
+  }
+
+  // Set expiry on existing key
+  async expire(key: string, seconds: number): Promise<boolean> {
+    const result = await this.kvClient.expire(key, seconds);
+    return result === 1;
+  }
+
   // JSON helpers
   async setJson(
     key: string,

@@ -1,20 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as twilio from 'twilio';
 import { ColdStartService } from './cold-start.service';
+import { RedisService } from './redis.service';
 
 @Injectable()
 export class VoiceService {
   private readonly logger = new Logger(VoiceService.name);
   private twilioClient: twilio.Twilio;
 
-  constructor(private readonly coldStartService: ColdStartService) {
+  constructor(
+    private readonly coldStartService: ColdStartService,
+    private readonly redis: RedisService,
+  ) {
     this.twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
       process.env.TWILIO_AUTH_TOKEN,
     );
   }
 
-  async initiateCall(to: string, hospital?: string): Promise<string> {
+  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] }): Promise<string> {
     const publicUrl =
       process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`;
 
@@ -43,6 +47,20 @@ export class VoiceService {
           answeredAt: new Date(),
         },
       });
+
+      // Store IVR goal if provided
+      if (ivrGoal) {
+        const goalWithDefaults = {
+          target: ivrGoal.target,
+          synonyms: ivrGoal.synonyms || [],
+        };
+        await this.redis.setex(
+          `call:${call.sid}:ivr:goal`,
+          7200, // 2 hours
+          JSON.stringify(goalWithDefaults),
+        );
+        this.logger.log(`Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalWithDefaults)}`);
+      }
 
       this.logger.log(`Call initiated: ${call.sid}, DB ID: ${callRecord.id}`);
       return callRecord.id;

@@ -1,6 +1,3 @@
-# Project Tree
-
-```
 .
 ├── README.md
 ├── eslint.config.mjs
@@ -9,8 +6,7 @@
 ├── package.json
 ├── prisma
 │   └── schema.prisma
-├── project_dump.md
-├── project_structure.txt
+├── project.md
 ├── src
 │   ├── app.controller.spec.ts
 │   ├── app.controller.ts
@@ -20,8 +16,14 @@
 │   │   └── interfaces
 │   │       └── index.ts
 │   ├── conv-engine
-│   │   └── index.ts
+│   │   ├── __tests__
+│   │   │   ├── ivr-matcher.spec.ts
+│   │   │   └── ivr.spec.ts
+│   │   ├── index.ts
+│   │   ├── ivr-matcher.ts
+│   │   └── ivr.ts
 │   ├── main.ts
+│   ├── prisma
 │   ├── scripts
 │   │   ├── seed.ts
 │   │   └── tunnel.sh
@@ -33,6 +35,11 @@
 │       │   └── twilio.interfaces.ts
 │       ├── realtime-client.service.ts
 │       ├── redis.service.ts
+│       ├── services
+│       │   ├── ivr-logger.service.ts
+│       │   ├── ivr-orchestrator.service.ts
+│       │   ├── text-to-speech.service.ts
+│       │   └── twilio.service.ts
 │       ├── tts-player.service.ts
 │       ├── vad.service.ts
 │       ├── voice.controller.spec.ts
@@ -53,14 +60,12 @@
 ├── tsconfig.build.json
 └── tsconfig.json
 
-10 directories, 41 files
+13 directories, 48 files
+
+
+## File: ./tsconfig.build.json
+
 ```
-
-# Files
-
-## ./tsconfig.build.json
-
-```json
 {
   "extends": "./tsconfig.json",
   "exclude": ["node_modules", "test", "dist", "**/*spec.ts"]
@@ -68,9 +73,10 @@
 
 ```
 
-## ./package-lock.json
 
-```json
+## File: ./package-lock.json
+
+```
 {
   "name": "backend",
   "version": "0.0.1",
@@ -12031,48 +12037,10 @@
 
 ```
 
-## ./eslint.config.mjs
 
-```javascript
-// @ts-check
-import eslint from '@eslint/js';
-import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
-import globals from 'globals';
-import tseslint from 'typescript-eslint';
+## File: ./.env.development.local
 
-export default tseslint.config(
-  {
-    ignores: ['eslint.config.mjs'],
-  },
-  eslint.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
-  eslintPluginPrettierRecommended,
-  {
-    languageOptions: {
-      globals: {
-        ...globals.node,
-        ...globals.jest,
-      },
-      sourceType: 'commonjs',
-      parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
-      },
-    },
-  },
-  {
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-floating-promises': 'warn',
-      '@typescript-eslint/no-unsafe-argument': 'warn'
-    },
-  },
-);
 ```
-
-## ./.env.development.local
-
-```plain
 PORT=3000
 HOST=brave-marmot-mistakenly.ngrok-free.app
 
@@ -12089,237 +12057,10 @@ OPENAI_REALTIME_MODEL=gpt-4o-realtime-preview-2024-12-17
 REDIS_URL=redis://localhost:6379
 ```
 
-## ./prisma/schema.prisma
 
-```plain
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-
-generator client {
-  provider = "prisma-client-js"
-}
-
-model Call {
-  id                String   @id @default(uuid())
-  twilioCallSid     String   @unique
-  from              String
-  to                String
-  businessName      String @default("Unknown")
-  status            String
-  answeredAt        DateTime
-  endedAt           DateTime?
-  duration          Int?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  
-  transcripts       Transcript[]
-  
-  @@index([twilioCallSid])
-  @@index([createdAt])
-}
-
-model Transcript {
-  id                String   @id @default(uuid())
-  callId            String
-  role              String   // "user" or "assistant"
-  content           String
-  timestamp         DateTime
-  createdAt         DateTime @default(now())
-  
-  call              Call     @relation(fields: [callId], references: [id])
-  
-  @@index([callId])
-  @@index([timestamp])
-}
-```
-
-## ./.prettierrc
-
-```json
-{
-  "singleQuote": true,
-  "trailingComma": "all"
-}
-```
-
-## ./.gitignore
-
-```plain
-# compiled output
-/dist
-/node_modules
-/build
-
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
-
-# OS
-.DS_Store
-
-# Tests
-/coverage
-/.nyc_output
-
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-
-# IDE - VSCode
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-
-# dotenv environment variable files
-.env
-.env.development.local
-.env.development.test
-.env.test.local
-.env.production.local
-.env.local
-
-# temp directory
-.temp
-.tmp
-
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+## File: ./src/common/interfaces/index.ts
 
 ```
-
-## ./README.md
-
-```html
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
-
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
-
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
-
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ npm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
-
-```
-
-## ./project_dump.md
-
-```plain
-
-```
-
-## ./src/common/interfaces/index.ts
-
-```plain
 export interface HealthzResponse {
   ok: boolean;
   ts: string;
@@ -12331,9 +12072,10 @@ export interface VoiceData {
 
 ```
 
-## ./src/app.controller.ts
 
-```javascript
+## File: ./src/app.controller.ts
+
+```
 import { Controller, Get } from '@nestjs/common';
 import { AppService } from './app.service';
 
@@ -12349,9 +12091,10 @@ export class AppController {
 
 ```
 
-## ./src/app.module.ts
 
-```javascript
+## File: ./src/app.module.ts
+
+```
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
@@ -12373,9 +12116,10 @@ export class AppModule {}
 
 ```
 
-## ./src/voice/voice.module.ts
 
-```javascript
+## File: ./src/voice/voice.module.ts
+
+```
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ColdStartService } from './cold-start.service';
@@ -12386,6 +12130,10 @@ import { VoiceService } from './voice.service';
 import { RealtimeClientService } from './realtime-client.service';
 import { TtsPlayerService } from './tts-player.service';
 import { VadService } from './vad.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { IvrLoggerService } from './services/ivr-logger.service';
+import { TwilioService } from './services/twilio.service';
+import { TextToSpeechService } from './services/text-to-speech.service';
 
 @Module({
   imports: [ConfigModule],
@@ -12398,6 +12146,10 @@ import { VadService } from './vad.service';
     RealtimeClientService,
     TtsPlayerService,
     VadService,
+    IvrOrchestratorService,
+    IvrLoggerService,
+    TwilioService,
+    TextToSpeechService,
   ],
   exports: [
     ColdStartService,
@@ -12405,15 +12157,20 @@ import { VadService } from './vad.service';
     RealtimeClientService,
     TtsPlayerService,
     VadService,
+    IvrOrchestratorService,
+    IvrLoggerService,
+    TwilioService,
+    TextToSpeechService,
   ],
 })
 export class VoiceModule {}
 
 ```
 
-## ./src/voice/redis.service.ts
 
-```javascript
+## File: ./src/voice/redis.service.ts
+
+```
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
@@ -12555,6 +12312,17 @@ export class RedisService implements OnModuleDestroy {
     await this.kvClient.setex(key, seconds, value);
   }
 
+  // Increment counter
+  async incr(key: string): Promise<number> {
+    return this.kvClient.incr(key);
+  }
+
+  // Set expiry on existing key
+  async expire(key: string, seconds: number): Promise<boolean> {
+    const result = await this.kvClient.expire(key, seconds);
+    return result === 1;
+  }
+
   // JSON helpers
   async setJson(
     key: string,
@@ -12578,9 +12346,10 @@ export class RedisService implements OnModuleDestroy {
 
 ```
 
-## ./src/voice/audio-utils.ts
 
-```javascript
+## File: ./src/voice/audio-utils.ts
+
+```
 import { Logger } from '@nestjs/common';
 
 const logger = new Logger('AudioUtils');
@@ -12756,9 +12525,10 @@ export function generateSilencePCM16(
 
 ```
 
-## ./src/voice/voice.gateway.ts
 
-```javascript
+## File: ./src/voice/voice.gateway.ts
+
+```
 import { Inject, Logger } from '@nestjs/common';
 import {
   OnGatewayConnection,
@@ -12778,6 +12548,9 @@ import { RealtimeClientService } from './realtime-client.service';
 import { RedisService } from './redis.service';
 import { TtsPlayerService } from './tts-player.service';
 import { VadService } from './vad.service';
+import { VoiceService } from './voice.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { ColdStartService } from './cold-start.service';
 
 // creating a websock for twilio to stream audio to
 @WebSocketGateway({
@@ -12806,6 +12579,9 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly realtimeClient: RealtimeClientService,
     @Inject(TtsPlayerService) private readonly ttsPlayer: TtsPlayerService,
     @Inject(VadService) private readonly vad: VadService,
+    @Inject(VoiceService) private readonly voiceService: VoiceService,
+    @Inject(IvrOrchestratorService) private readonly ivrOrchestrator: IvrOrchestratorService,
+    @Inject(ColdStartService) private readonly coldStartService: ColdStartService,
   ) {}
 
   // when a client connects to the websocket
@@ -12821,7 +12597,11 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.on('message', async (data: Buffer) => {
       try {
         const message = JSON.parse(data.toString());
-        this.logger.debug(`Raw message type: ${message.event}`);
+        
+        // Only log non-media events to reduce noise
+        if (message.event !== 'media') {
+          this.logger.debug(`Raw message type: ${message.event}`);
+        }
         
         switch (message.event) {
           case 'start':
@@ -12832,6 +12612,12 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
             break;
           case 'stop':
             await this.handleStopEvent(message, client);
+            break;
+          case 'dtmf':
+            await this.handleDtmfEvent(message, client);
+            break;
+          case 'mark':
+            await this.handleMarkEvent(message, client);
             break;
           default:
             this.logger.debug(`Unknown event type: ${message.event}`);
@@ -12852,6 +12638,47 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     this.clientMetadata.delete(client); // remove client from metadata
+  }
+
+  async handleDtmfEvent(data: any, client: WebSocket) {
+    const meta = this.clientMetadata.get(client);
+    
+    if (!meta?.callSid) {
+      this.logger.warn('Received DTMF event without call context');
+      return;
+    }
+
+    const digit = data.dtmf?.digit;
+    if (!digit) {
+      this.logger.warn('DTMF event missing digit');
+      return;
+    }
+
+    this.logger.log(`DTMF received: ${digit} for call ${meta.callSid}`);
+    
+    // Get call ID from database
+    const prisma = this.coldStartService.getPrismaClient();
+    const call = await prisma.call.findUnique({
+      where: { twilioCallSid: meta.callSid },
+      select: { id: true },
+    });
+
+    if (call) {
+      await this.ivrOrchestrator.handleDtmfInbound(meta.callSid, call.id, digit);
+    }
+  }
+
+  async handleMarkEvent(data: any, client: WebSocket) {
+    const meta = this.clientMetadata.get(client);
+    
+    if (!meta?.callSid) {
+      return;
+    }
+
+    const markName = data.mark?.name;
+    if (markName) {
+      this.logger.debug(`Mark received: ${markName} for call ${meta.callSid}`);
+    }
   }
 
   // Remove @SubscribeMessage decorator - we're handling raw messages
@@ -12897,15 +12724,11 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const pcm16_8k = base64MuLawToPCM16(payload);
       await this.vad.processAudio(meta.streamSid, pcm16_8k);
 
-      // Increment frame counter for debugging
+      // Increment frame counter for debugging (less frequent logging)
       this.audioFrameCount++;
-      if (this.audioFrameCount % 50 === 0) {
+      if (this.audioFrameCount % 250 === 0) { // Log every 250 frames instead of 50
         this.logger.debug(`Processed ${this.audioFrameCount} audio frames for stream ${meta.streamSid}`);
       }
-
-      this.logger.debug(
-        `Processed ${muLawBuffer.length} μ-law bytes for stream ${meta.streamSid}`,
-      );
     } catch (error) {
       this.logger.error('Error processing media event:', error);
       this.logger.error(`Error details: ${error.stack}`);
@@ -12963,8 +12786,26 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
         7200,
       );
 
-      // Start OpenAI Realtime session
-      await this.realtimeClient.start(callSid, streamSid);
+      // Get hospital name from call record
+      const hospital = await this.voiceService.getHospitalFromCall(callSid);
+      
+      // Check if this is a stream restart (for IVR)
+      const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
+      if (expectingRestart === '1') {
+        // Get call ID from database
+        const prisma = this.coldStartService.getPrismaClient();
+        const call = await prisma.call.findUnique({
+          where: { twilioCallSid: callSid },
+          select: { id: true },
+        });
+        
+        if (call) {
+          await this.ivrOrchestrator.handleStreamRestart(callSid, call.id, streamSid);
+        }
+      }
+      
+      // Start OpenAI Realtime session with hospital context
+      await this.realtimeClient.start(callSid, streamSid, hospital);
       
       // Start VAD session
       await this.vad.startSession(callSid, streamSid);
@@ -12985,6 +12826,16 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const meta = this.clientMetadata.get(client);
     this.logger.log(`Stream stopped for client ${meta?.id}`);
 
+    // Check if this is an expected stop for IVR
+    if (meta?.callSid) {
+      const expectingRestart = await this.redis.get(`call:${meta.callSid}:ivr:expectingRestart`);
+      if (expectingRestart === '1') {
+        this.logger.log(`Expected stream stop for IVR digits send on call ${meta.callSid}`);
+        // Don't cleanup, just wait for restart
+        return;
+      }
+    }
+
     if (meta?.callSid && meta?.streamSid) {
       await this.cleanupCall(meta.callSid, meta.streamSid);
     }
@@ -13001,6 +12852,9 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Stop TTS player
       this.ttsPlayer.stopLoop(streamSid);
 
+      // Clean up IVR
+      await this.ivrOrchestrator.cleanup(callSid);
+      
       // Clean up Redis keys
       const keysToDelete = [
         `call:${callSid}:streamSid`,
@@ -13023,9 +12877,516 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
 ```
 
-## ./src/voice/vad.service.ts
 
-```javascript
+## File: ./src/voice/services/ivr-orchestrator.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import { RedisService } from '../redis.service';
+import { TwilioService } from './twilio.service';
+import { IvrLoggerService } from './ivr-logger.service';
+import { TextToSpeechService } from './text-to-speech.service';
+import {
+  IvrState,
+  IvrEvent,
+  IvrEffect,
+  Goal,
+  reduce,
+  getInitialState,
+  shouldEnterIvrMode,
+  isHumanDetected,
+} from '../../conv-engine/ivr';
+
+@Injectable()
+export class IvrOrchestratorService {
+  private readonly logger = new Logger(IvrOrchestratorService.name);
+  private readonly timeoutHandles = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly redis: RedisService,
+    private readonly twilio: TwilioService,
+    private readonly ivrLogger: IvrLoggerService,
+    private readonly tts: TextToSpeechService,
+  ) {}
+
+  async handleAsrPartial(callSid: string, callId: string, text: string): Promise<void> {
+    const mode = await this.getIvrMode(callSid);
+    
+    if (mode === 'off') {
+      if (shouldEnterIvrMode(text)) {
+        await this.enterIvrMode(callSid);
+        await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
+      }
+      return;
+    }
+
+    await this.handleEvent(callSid, callId, { kind: 'asr.partial', text });
+  }
+
+  async handleAsrFinal(callSid: string, callId: string, text: string): Promise<void> {
+    const mode = await this.getIvrMode(callSid);
+    
+    this.logger.debug(`ASR Final: "${text}" (IVR mode: ${mode})`);
+    
+    if (mode === 'off') {
+      if (shouldEnterIvrMode(text)) {
+        this.logger.log(`🤖 IVR detected in: "${text}" - entering IVR mode`);
+        await this.enterIvrMode(callSid);
+        await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
+        this.scheduleTimeout(callSid, callId, 500);
+      } else {
+        this.logger.debug(`No IVR cues detected in: "${text}"`);
+      }
+      return;
+    }
+
+    if (isHumanDetected(text)) {
+      this.logger.log(`👤 Human detected in: "${text}" - exiting IVR mode`);
+      await this.handleEvent(callSid, callId, { kind: 'human.detected' });
+      return;
+    }
+
+    await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
+    
+    this.scheduleTimeout(callSid, callId, 500);
+  }
+
+  async handleDtmfInbound(callSid: string, callId: string, digit: string): Promise<void> {
+    await this.ivrLogger.logStep({
+      callSid,
+      callId,
+      inputType: 'dtmf',
+      inputValue: digit,
+    });
+
+    await this.handleEvent(callSid, callId, { kind: 'dtmf.inbound', digit });
+  }
+
+  async handleStreamRestart(callSid: string, callId: string, newStreamSid: string): Promise<void> {
+    const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
+    
+    if (expectingRestart === '1') {
+      await this.redis.del(`call:${callSid}:ivr:expectingRestart`);
+      await this.redis.setex(`call:${callSid}:streamSid`, 7200, newStreamSid);
+      await this.handleEvent(callSid, callId, { kind: 'stream.restarted', streamSid: newStreamSid });
+    }
+  }
+
+  async handleTimeout(callSid: string, callId: string): Promise<void> {
+    await this.handleEvent(callSid, callId, { kind: 'timeout' });
+  }
+
+  private async handleEvent(callSid: string, callId: string, event: IvrEvent): Promise<void> {
+    try {
+      const state = await this.loadState(callSid);
+      const goal = await this.loadGoal(callSid);
+      
+      const { state: nextState, effects } = reduce(state, event, goal);
+      
+      for (const effect of effects) {
+        await this.executeEffect(callSid, callId, effect);
+      }
+      
+      await this.saveState(callSid, nextState);
+      
+      this.logger.debug(
+        `IVR state transition: ${state.type} -> ${nextState.type} on event ${event.kind}`,
+      );
+    } catch (error) {
+      this.logger.error(`Error handling IVR event: ${error.message}`, error.stack);
+      await this.handleEvent(callSid, callId, { kind: 'error', message: error.message });
+    }
+  }
+
+  private async executeEffect(callSid: string, callId: string, effect: IvrEffect): Promise<void> {
+    switch (effect.do) {
+      case 'sendDTMF':
+        await this.sendDtmf(callSid, effect.digits);
+        break;
+      
+      case 'speak':
+        await this.speak(callSid, effect.text);
+        break;
+      
+      case 'wait':
+        await new Promise(resolve => setTimeout(resolve, effect.ms));
+        break;
+      
+      case 'capturePrompt':
+        await this.redis.setex(
+          `call:${callSid}:ivr:lastPrompt`,
+          300,
+          effect.text,
+        );
+        break;
+      
+      case 'logStep':
+        await this.ivrLogger.logStep({
+          callSid,
+          callId,
+          ...effect.step,
+        });
+        break;
+      
+      case 'setMode':
+        await this.setIvrMode(callSid, effect.mode);
+        break;
+    }
+  }
+
+  private async sendDtmf(callSid: string, digits: string): Promise<void> {
+    this.logger.log(`Sending DTMF digits: ${digits} for call ${callSid}`);
+    await this.twilio.sendDigitsAndReconnect(callSid, digits);
+  }
+
+  private async speak(callSid: string, text: string): Promise<void> {
+    this.logger.log(`Speaking text: "${text}" for call ${callSid}`);
+    const audioBuffer = await this.tts.synthesize(text);
+    
+    const base64Audio = audioBuffer.toString('base64');
+    await this.redis.publish(
+      `call:${callSid}:tts`,
+      JSON.stringify({ audio: base64Audio }),
+    );
+  }
+
+  private async loadState(callSid: string): Promise<IvrState> {
+    const stateJson = await this.redis.get(`call:${callSid}:ivr:state`);
+    if (stateJson) {
+      return JSON.parse(stateJson);
+    }
+    return getInitialState();
+  }
+
+  private async saveState(callSid: string, state: IvrState): Promise<void> {
+    await this.redis.setex(
+      `call:${callSid}:ivr:state`,
+      7200,
+      JSON.stringify(state),
+    );
+  }
+
+  private async loadGoal(callSid: string): Promise<Goal | undefined> {
+    const goalJson = await this.redis.get(`call:${callSid}:ivr:goal`);
+    if (goalJson) {
+      return JSON.parse(goalJson);
+    }
+    return undefined;
+  }
+
+  async setGoal(callSid: string, goal: Goal): Promise<void> {
+    await this.redis.setex(
+      `call:${callSid}:ivr:goal`,
+      7200,
+      JSON.stringify(goal),
+    );
+  }
+
+  private async getIvrMode(callSid: string): Promise<'on' | 'off'> {
+    const mode = await this.redis.get(`call:${callSid}:ivr:mode`);
+    return mode === 'on' ? 'on' : 'off';
+  }
+
+  private async setIvrMode(callSid: string, mode: 'on' | 'off'): Promise<void> {
+    if (mode === 'on') {
+      await this.redis.setex(`call:${callSid}:ivr:mode`, 7200, mode);
+      this.logger.log(`IVR mode activated for call ${callSid}`);
+    } else {
+      await this.redis.del(`call:${callSid}:ivr:mode`);
+      this.logger.log(`IVR mode deactivated for call ${callSid}`);
+    }
+    
+    await this.redis.publish(
+      `call:${callSid}:events`,
+      JSON.stringify({
+        event: mode === 'on' ? 'entered_ivr' : 'exited_ivr',
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+
+  private async enterIvrMode(callSid: string): Promise<void> {
+    await this.setIvrMode(callSid, 'on');
+    await this.saveState(callSid, getInitialState());
+    
+    // Check if goal was already set during call initiation
+    const existingGoal = await this.loadGoal(callSid);
+    
+    if (!existingGoal) {
+      // Set a default goal if none was provided
+      const defaultGoal = { target: 'support', synonyms: ['help', 'assistance', 'customer service'] };
+      await this.setGoal(callSid, defaultGoal);
+      this.logger.log(`Set default IVR goal: ${JSON.stringify(defaultGoal)}`);
+    } else {
+      this.logger.log(`Using existing IVR goal: ${JSON.stringify(existingGoal)}`);
+    }
+  }
+
+  private scheduleTimeout(callSid: string, callId: string, ms: number): void {
+    this.clearTimeout(callSid);
+    
+    const handle = setTimeout(() => {
+      this.handleTimeout(callSid, callId).catch(error => {
+        this.logger.error(`Error in timeout handler: ${error.message}`);
+      });
+      this.timeoutHandles.delete(callSid);
+    }, ms);
+    
+    this.timeoutHandles.set(callSid, handle);
+  }
+
+  private clearTimeout(callSid: string): void {
+    const handle = this.timeoutHandles.get(callSid);
+    if (handle) {
+      clearTimeout(handle);
+      this.timeoutHandles.delete(callSid);
+    }
+  }
+
+  async cleanup(callSid: string): Promise<void> {
+    this.clearTimeout(callSid);
+    const keys = [
+      `call:${callSid}:ivr:mode`,
+      `call:${callSid}:ivr:state`,
+      `call:${callSid}:ivr:goal`,
+      `call:${callSid}:ivr:lastPrompt`,
+      `call:${callSid}:ivr:expectingRestart`,
+    ];
+    await this.redis.del(keys);
+  }
+}
+```
+
+
+## File: ./src/voice/services/twilio.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import * as twilio from 'twilio';
+import { RedisService } from '../redis.service';
+
+@Injectable()
+export class TwilioService {
+  private readonly logger = new Logger(TwilioService.name);
+  private twilioClient: twilio.Twilio;
+
+  constructor(private readonly redis: RedisService) {
+    this.twilioClient = twilio(
+      process.env.TWILIO_ACCOUNT_SID,
+      process.env.TWILIO_AUTH_TOKEN,
+    );
+  }
+
+  async sendDigitsAndReconnect(callSid: string, digits: string): Promise<void> {
+    try {
+      const wsUrl = `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`;
+      
+      const twiml = new twilio.twiml.VoiceResponse();
+      
+      twiml.play({ digits });
+      
+      const connect = twiml.connect();
+      connect.stream({
+        url: wsUrl,
+      });
+      
+      const twimlString = twiml.toString();
+      
+      this.logger.log(`Updating call ${callSid} with DTMF digits: ${digits}`);
+      
+      await this.redis.setex(
+        `call:${callSid}:ivr:expectingRestart`,
+        5,
+        '1',
+      );
+      
+      await this.twilioClient.calls(callSid).update({
+        twiml: twimlString,
+      });
+      
+      this.logger.log(`Successfully sent DTMF digits and initiated reconnect for ${callSid}`);
+    } catch (error) {
+      this.logger.error(`Failed to send digits for call ${callSid}:`, error);
+      throw error;
+    }
+  }
+
+  async updateCallWithTwiml(callSid: string, twiml: string): Promise<void> {
+    try {
+      await this.twilioClient.calls(callSid).update({
+        twiml,
+      });
+    } catch (error) {
+      this.logger.error(`Failed to update call ${callSid} with TwiML:`, error);
+      throw error;
+    }
+  }
+
+  async endCall(callSid: string): Promise<void> {
+    try {
+      await this.twilioClient.calls(callSid).update({
+        status: 'completed',
+      });
+      this.logger.log(`Call ${callSid} ended`);
+    } catch (error) {
+      this.logger.error(`Failed to end call ${callSid}:`, error);
+      throw error;
+    }
+  }
+
+  async getCallStatus(callSid: string): Promise<string> {
+    try {
+      const call = await this.twilioClient.calls(callSid).fetch();
+      return call.status;
+    } catch (error) {
+      this.logger.error(`Failed to get status for call ${callSid}:`, error);
+      throw error;
+    }
+  }
+}
+```
+
+
+## File: ./src/voice/services/text-to-speech.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import OpenAI from 'openai';
+
+@Injectable()
+export class TextToSpeechService {
+  private readonly logger = new Logger(TextToSpeechService.name);
+  private openai: OpenAI;
+
+  constructor() {
+    this.openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+    });
+  }
+
+  async synthesize(text: string, voice: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer' = 'nova'): Promise<Buffer> {
+    try {
+      this.logger.debug(`Synthesizing speech for text: "${text}" with voice: ${voice}`);
+      
+      const response = await this.openai.audio.speech.create({
+        model: 'tts-1',
+        voice,
+        input: text,
+        response_format: 'mp3',
+      });
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+      
+      this.logger.debug(`Successfully synthesized ${buffer.length} bytes of audio`);
+      
+      return buffer;
+    } catch (error) {
+      this.logger.error(`Failed to synthesize speech: ${error.message}`);
+      throw error;
+    }
+  }
+
+  async synthesizeForIvr(text: string): Promise<Buffer> {
+    // Use a clear, professional voice for IVR responses
+    return this.synthesize(text, 'nova');
+  }
+}
+```
+
+
+## File: ./src/voice/services/ivr-logger.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import { ColdStartService } from '../cold-start.service';
+import { RedisService } from '../redis.service';
+import { IvrStep } from '@prisma/client';
+
+@Injectable()
+export class IvrLoggerService {
+  private readonly logger = new Logger(IvrLoggerService.name);
+
+  constructor(
+    private readonly coldStartService: ColdStartService,
+    private readonly redis: RedisService,
+  ) {}
+
+  async logStep(params: {
+    callSid: string;
+    callId: string;
+    inputType: string;
+    inputValue?: string;
+    promptText?: string;
+    matchedRule?: string;
+    decisionScore?: number;
+  }): Promise<IvrStep> {
+    try {
+      const seqKey = `call:${params.callSid}:seq`;
+      const seq = await this.redis.incr(seqKey);
+      
+      await this.redis.expire(seqKey, 7200);
+
+      const prisma = this.coldStartService.getPrismaClient();
+      const step = await prisma.ivrStep.create({
+        data: {
+          callId: params.callId,
+          seq,
+          inputType: params.inputType,
+          inputValue: params.inputValue,
+          promptText: params.promptText,
+          matchedRule: params.matchedRule,
+          decisionScore: params.decisionScore,
+        },
+      });
+
+      this.logger.log(
+        `IVR step logged: callSid=${params.callSid}, seq=${seq}, type=${params.inputType}, value=${params.inputValue}`,
+      );
+
+      await this.redis.publish(
+        `call:${params.callSid}:events`,
+        JSON.stringify({
+          event: 'ivr_step_logged',
+          seq,
+          inputType: params.inputType,
+          inputValue: params.inputValue,
+          matchedRule: params.matchedRule,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+
+      return step;
+    } catch (error) {
+      this.logger.error(
+        `Failed to log IVR step for call ${params.callSid}: ${error.message}`,
+      );
+      throw error;
+    }
+  }
+
+  async getCallSteps(callId: string): Promise<IvrStep[]> {
+    const prisma = this.coldStartService.getPrismaClient();
+    return prisma.ivrStep.findMany({
+      where: { callId },
+      orderBy: { seq: 'asc' },
+    });
+  }
+
+  async getRecentSteps(callId: string, limit = 5): Promise<IvrStep[]> {
+    const prisma = this.coldStartService.getPrismaClient();
+    return prisma.ivrStep.findMany({
+      where: { callId },
+      orderBy: { seq: 'desc' },
+      take: limit,
+    });
+  }
+}
+```
+
+
+## File: ./src/voice/vad.service.ts
+
+```
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import { calculateRMS } from './audio-utils';
@@ -13038,6 +13399,7 @@ interface VadSession {
   state: 'idle' | 'speech' | 'trailing_silence';
   speechStartTime?: number;
   silenceStartTime?: number;
+  silenceTimer?: NodeJS.Timeout; // Timer-driven turn finalization
   lastRms: number;
   events: EventEmitter;
   config: VadConfig;
@@ -13058,10 +13420,10 @@ export class VadService {
 
   private readonly defaultConfig: VadConfig = {
     startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
-    endThreshold: 0.020, // Slightly higher to reduce noise sensitivity
-    minSpeechMs: 120, // Reduced minimum speech duration for faster response
-    endSilenceMs: 250, // REDUCED: 250ms trailing silence for faster turn detection
-    smoothingFactor: 0.3, // Less smoothing for more responsive detection
+    endThreshold: 0.018, // Lower threshold to avoid cutting off speech
+    minSpeechMs: 200, // Increased minimum speech duration
+    endSilenceMs: 800, // INCREASED: 800ms trailing silence for better barge-in timing
+    smoothingFactor: 0.4, // More smoothing to reduce noise triggers
   };
 
   constructor(
@@ -13109,10 +13471,7 @@ export class VadService {
 
     const now = Date.now();
 
-    // Add periodic logging to track VAD activity
-    if (now % 1000 < 20) { // Log roughly every second (20ms audio chunks)
-      this.logger.debug(`VAD State: ${session.state}, RMS: ${smoothedRms.toFixed(4)}, Start Threshold: ${session.config.startThreshold}, End Threshold: ${session.config.endThreshold}`);
-    }
+    // Removed periodic VAD state logging to reduce noise
 
     switch (session.state) {
       case 'idle':
@@ -13121,10 +13480,11 @@ export class VadService {
           session.state = 'speech';
           session.speechStartTime = now;
           session.silenceStartTime = undefined;
+          
+          // Clear any pending silence timer
+          this.clearSilenceTimer(session);
 
-          this.logger.debug(
-            `Speech started for stream ${streamSid} (RMS: ${smoothedRms.toFixed(4)})`,
-          );
+          this.logger.log(`🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`);
 
           await this.handleSpeechStart(session);
         }
@@ -13135,50 +13495,26 @@ export class VadService {
           // Potential end of speech - start tracking silence
           if (!session.silenceStartTime) {
             session.silenceStartTime = now;
-            this.logger.debug(`🔇 Silence detected for stream ${streamSid}, starting timer (RMS: ${smoothedRms.toFixed(4)})`);
+            this.logger.log(`🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`);
+            
+            // Start the silence timer - this will fire even if no more frames arrive
+            this.startSilenceTimer(session);
           }
 
           const silenceDuration = now - session.silenceStartTime;
           
-          // Log silence progress periodically
-          if (silenceDuration % 100 < 20) { // Log every ~100ms
-            this.logger.debug(`🔇 Silence duration: ${silenceDuration}ms / ${session.config.endSilenceMs}ms for stream ${streamSid}`);
-          }
-
-          if (silenceDuration >= session.config.endSilenceMs) {
-            // Check if speech was long enough
-            const speechDuration = now - (session.speechStartTime || now);
-
-            if (speechDuration >= session.config.minSpeechMs) {
-              // Valid turn end detected
-              session.state = 'idle';
-              session.speechStartTime = undefined;
-              session.silenceStartTime = undefined;
-
-              this.logger.log(
-                `🎯 TURN ENDED for stream ${streamSid} (silence: ${silenceDuration}ms, speech: ${speechDuration}ms)`,
-              );
-
-              await this.handleTurnEnd(session);
-            } else {
-              // Speech too short, treat as noise
-              session.state = 'idle';
-              session.speechStartTime = undefined;
-              session.silenceStartTime = undefined;
-
-              this.logger.debug(
-                `False speech detected for stream ${streamSid} (duration: ${speechDuration}ms)`,
-              );
-            }
-          }
+          // Removed frequent silence progress logging
         } else {
-          // Still speaking, reset silence timer
+          // Still speaking - cancel pending turn end
           session.silenceStartTime = undefined;
+          this.clearSilenceTimer(session);
+          
+          // Removed frequent speech resumed logging
         }
         break;
 
       case 'trailing_silence':
-        // This state is for future enhancements
+        // This state is for future enhancements - timer handles turn finalization now
         break;
     }
 
@@ -13201,7 +13537,7 @@ export class VadService {
   }
 
   private async handleTurnEnd(session: VadSession): Promise<void> {
-    this.logger.log(`🎯 HANDLING TURN END for stream ${session.streamSid} - Starting AI response sequence`);
+    // Removed verbose turn end sequence logging
     
     // Emit turn end event
     session.events.emit('turn_end');
@@ -13223,7 +13559,7 @@ export class VadService {
       }),
     );
 
-    this.logger.log(`🎯 About to commit audio segment for stream ${session.streamSid}`);
+    // Removed verbose commit logging
 
     // Add small delay to ensure all buffered audio is sent to OpenAI
     // At 100ms chunk size, max 1 chunk might still be buffering
@@ -13232,14 +13568,12 @@ export class VadService {
     // Commit audio segment and request response from OpenAI
     await this.realtimeClient.commitSegment(session.streamSid);
     
-    this.logger.log(`🎯 Requesting AI response for stream ${session.streamSid}`);
+    // Removed verbose response request logging
     await this.realtimeClient.requestResponse(session.streamSid, {
       style: 'brief',
     });
 
-    this.logger.log(
-      `🎯 AI response requested for stream ${session.streamSid} - sequence complete`,
-    );
+    // Removed verbose sequence complete logging
   }
 
   private async checkBargeIn(session: VadSession, rms: number): Promise<void> {
@@ -13255,7 +13589,10 @@ export class VadService {
     // Check if user is speaking while bot is playing
     if (rms > session.config.startThreshold * 1.5) {
       // Higher threshold for barge-in
-      this.logger.log(`Barge-in detected for stream ${session.streamSid}`);
+      this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
+
+      // Clear any pending silence timer since user is speaking again
+      this.clearSilenceTimer(session);
 
       // Cancel ongoing response
       await this.realtimeClient.cancelResponse(session.streamSid);
@@ -13287,6 +13624,9 @@ export class VadService {
     if (!session) {
       return;
     }
+
+    // Clean up any pending silence timer
+    this.clearSilenceTimer(session);
 
     this.sessions.delete(streamSid);
     this.logger.log(`Stopped VAD session for stream ${streamSid}`);
@@ -13327,20 +13667,62 @@ export class VadService {
       this.logger.debug(`Updated VAD config for stream ${streamSid}`);
     }
   }
+
+  // Timer management helpers for turn finalization
+  private startSilenceTimer(session: VadSession): void {
+    if (session.silenceTimer) {
+      clearTimeout(session.silenceTimer);
+    }
+
+    const waitMs = session.config.endSilenceMs;
+    
+    session.silenceTimer = setTimeout(async () => {
+      
+      // Timer is authoritative - if it fires, we finalize the turn
+      // Check minimum speech duration before finalizing
+      const speechDuration = Date.now() - (session.speechStartTime || Date.now());
+      if (speechDuration >= session.config.minSpeechMs) {
+        this.logger.log(`🎯 ${new Date().toISOString().slice(11, 23)} TURN END (${speechDuration}ms)`);
+        
+        session.state = 'idle';
+        session.speechStartTime = undefined;
+        session.silenceStartTime = undefined;
+        session.silenceTimer = undefined;
+        
+        await this.handleTurnEnd(session);
+      } else {
+        this.logger.warn(`Timer fired but speech too short (${speechDuration}ms < ${session.config.minSpeechMs}ms), treating as noise - this might explain empty transcripts`);
+        session.state = 'idle';
+        session.speechStartTime = undefined;
+        session.silenceStartTime = undefined;
+        session.silenceTimer = undefined;
+      }
+    }, waitMs);
+  }
+
+  private clearSilenceTimer(session: VadSession): void {
+    if (session.silenceTimer) {
+      clearTimeout(session.silenceTimer);
+      session.silenceTimer = undefined;
+    }
+  }
 }
 
 ```
 
-## ./src/voice/realtime-client.service.ts
 
-```javascript
+## File: ./src/voice/realtime-client.service.ts
+
+```
 /* eslint-disable @typescript-eslint/require-await */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
+import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 
 interface RealtimeSession {
   ws: WebSocket;
@@ -13359,9 +13741,15 @@ export class RealtimeClientService {
   constructor(
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
+    private readonly ivrOrchestrator: IvrOrchestratorService,
+    private readonly coldStartService: ColdStartService,
   ) {}
 
-  async start(callSid: string, streamSid: string): Promise<void> {
+  async start(
+    callSid: string,
+    streamSid: string,
+    hospital?: string,
+  ): Promise<void> {
     if (this.sessions.has(streamSid)) {
       this.logger.warn(`Session already exists for stream ${streamSid}`);
       return;
@@ -13376,7 +13764,7 @@ export class RealtimeClientService {
       'OPENAI_REALTIME_MODEL',
       'gpt-4o-realtime-preview-2024-12-17',
     );
-    
+
     this.logger.log(`🔧 Using OpenAI model: ${model}`);
 
     this.logger.log(
@@ -13411,13 +13799,16 @@ export class RealtimeClientService {
       session.isConnected = true;
 
       // Send session configuration
+      const greetingInstruction = hospital
+        ? `Start the conversation by saying "Hello, am I speaking with ${hospital}?" then continue as a helpful AI assistant.`
+        : 'Start the conversation by saying "Hello" then continue as a helpful AI assistant.';
+
       const sessionConfig = {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions:
-            'You are a helpful AI assistant on a phone call. Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.',
-          voice: 'alloy', // Natural sounding voice
+          instructions: `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
+          voice: 'coral', // Natural conversational voice
           input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
           output_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
           input_audio_transcription: {
@@ -13429,9 +13820,28 @@ export class RealtimeClientService {
         },
       };
 
-      this.logger.log(`🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`);
+      this.logger.log(
+        `🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`,
+      );
       ws.send(JSON.stringify(sessionConfig));
       this.logger.debug(`Sent session config for stream ${streamSid}`);
+
+      // Request initial greeting response
+      setTimeout(() => {
+        if (session.ws.readyState === session.ws.OPEN) {
+          const greetingRequest = {
+            type: 'response.create',
+            response: {
+              modalities: ['text', 'audio'],
+              instructions: hospital
+                ? `Say "Hello, am I speaking with ${hospital}?" in a friendly tone.`
+                : 'Say "Hello" in a friendly tone.',
+            },
+          };
+          session.ws.send(JSON.stringify(greetingRequest));
+          this.logger.log(`Requested initial greeting for stream ${streamSid}`);
+        }
+      }, 100); // Small delay to ensure session is ready
     });
 
     ws.on('message', async (data: WebSocket.Data) => {
@@ -13461,7 +13871,9 @@ export class RealtimeClientService {
   async appendAudio(streamSid: string, muLawBuffer: Buffer): Promise<void> {
     const session = this.sessions.get(streamSid);
     if (!session || !session.isConnected) {
-      this.logger.warn(`Cannot append audio: session not found or not connected for stream ${streamSid}`);
+      this.logger.warn(
+        `Cannot append audio: session not found or not connected for stream ${streamSid}`,
+      );
       return;
     }
 
@@ -13471,9 +13883,9 @@ export class RealtimeClientService {
     }
 
     // For g711_ulaw, send raw μ-law data directly to OpenAI
-    // 100ms at 8kHz = 800 bytes of μ-law data
-    const bytesPerChunk = 800; // 100ms at 8kHz (optimized for low latency)
-    
+    // 200ms at 8kHz = 1600 bytes of μ-law data (increased for better transcription)
+    const bytesPerChunk = 1600; // 200ms at 8kHz (better for speech recognition)
+
     // Add to buffer (but now it's a Buffer array, not Int16Array)
     session.audioBuffer = session.audioBuffer || [];
     session.audioBuffer.push(muLawBuffer);
@@ -13484,7 +13896,7 @@ export class RealtimeClientService {
       0,
     );
 
-    this.logger.debug(`Audio buffer: ${session.audioBuffer.length} chunks, ${totalBytes} total bytes for stream ${streamSid}`);
+    // Removed frequent audio buffer logging
 
     if (totalBytes >= bytesPerChunk) {
       // Concatenate buffered audio
@@ -13499,12 +13911,14 @@ export class RealtimeClientService {
         audio: audioBase64,
       };
 
-      this.logger.debug(`Sending ${combined.length} bytes of μ-law audio to OpenAI for stream ${streamSid}`);
-      
+      // Removed verbose audio send logging
+
       if (session.ws.readyState === session.ws.OPEN) {
         session.ws.send(JSON.stringify(audioMessage));
       } else {
-        this.logger.error(`WebSocket not open for stream ${streamSid}, readyState: ${session.ws.readyState}`);
+        this.logger.error(
+          `WebSocket not open for stream ${streamSid}, readyState: ${session.ws.readyState}`,
+        );
         session.isConnected = false;
       }
     }
@@ -13513,14 +13927,19 @@ export class RealtimeClientService {
   async commitSegment(streamSid: string): Promise<void> {
     const session = this.sessions.get(streamSid);
     if (!session || !session.isConnected) {
-      this.logger.warn(`Cannot commit segment: session not found or not connected for stream ${streamSid}`);
+      this.logger.warn(
+        `Cannot commit segment: session not found or not connected for stream ${streamSid}`,
+      );
       return;
     }
+
+    let totalAudioBytes = 0;
 
     // Flush any remaining audio buffer
     if (session.audioBuffer && session.audioBuffer.length > 0) {
       const combined = Buffer.concat(session.audioBuffer);
       const bufferSizeBytes = combined.length;
+      totalAudioBytes += bufferSizeBytes;
       session.audioBuffer = [];
 
       if (bufferSizeBytes > 0) {
@@ -13529,11 +13948,14 @@ export class RealtimeClientService {
           type: 'input_audio_buffer.append',
           audio: audioBase64,
         };
-        this.logger.debug(`Flushing final ${bufferSizeBytes} bytes before commit for stream ${streamSid}`);
+        // Removed verbose audio quality logging
+
         if (session.ws.readyState === session.ws.OPEN) {
           session.ws.send(JSON.stringify(audioMessage));
         } else {
-          this.logger.error(`WebSocket not open during flush for stream ${streamSid}`);
+          this.logger.error(
+            `WebSocket not open during flush for stream ${streamSid}`,
+          );
           session.isConnected = false;
           return;
         }
@@ -13547,9 +13969,11 @@ export class RealtimeClientService {
 
     if (session.ws.readyState === session.ws.OPEN) {
       session.ws.send(JSON.stringify(commitMessage));
-      this.logger.log(`Committed audio segment for stream ${streamSid}`);
+      // Removed verbose commit logging
     } else {
-      this.logger.error(`WebSocket not open during commit for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during commit for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
@@ -13578,7 +14002,9 @@ export class RealtimeClientService {
       session.ws.send(JSON.stringify(responseMessage));
       this.logger.debug(`Requested response for stream ${streamSid}`);
     } else {
-      this.logger.error(`WebSocket not open during response request for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during response request for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
@@ -13597,7 +14023,9 @@ export class RealtimeClientService {
       session.ws.send(JSON.stringify(cancelMessage));
       this.logger.debug(`Cancelled response for stream ${streamSid}`);
     } else {
-      this.logger.error(`WebSocket not open during cancellation for stream ${streamSid}`);
+      this.logger.error(
+        `WebSocket not open during cancellation for stream ${streamSid}`,
+      );
       session.isConnected = false;
     }
   }
@@ -13625,72 +14053,93 @@ export class RealtimeClientService {
       return;
     }
 
-    // Log all incoming messages for debugging
-    this.logger.debug(`OpenAI message for stream ${streamSid}: ${message.type}`);
-    if (message.type?.includes('transcript') || message.type?.includes('audio')) {
-      this.logger.log(`🔍 OPENAI MESSAGE [${message.type}]: ${JSON.stringify(message, null, 2)}`);
-    }
+    // Removed verbose OpenAI message logging
 
     switch (message.type) {
       case 'session.created':
-        this.logger.debug(`Session created for stream ${streamSid}`);
-        break;
-
       case 'session.updated':
-        this.logger.debug(`Session updated for stream ${streamSid}`);
+        // Removed verbose session logging
         break;
 
       case 'input_audio_buffer.speech_started':
-        this.logger.debug(`Speech started for stream ${streamSid}`);
-        await this.redis.publish(
-          `call:${session.callSid}:events`,
-          JSON.stringify({
-            type: 'speech_started',
-            timestamp: new Date().toISOString(),
-          }),
-        );
-        break;
-
       case 'input_audio_buffer.speech_stopped':
-        this.logger.debug(`Speech stopped for stream ${streamSid}`);
-        await this.redis.publish(
-          `call:${session.callSid}:events`,
-          JSON.stringify({
-            type: 'speech_stopped',
-            timestamp: new Date().toISOString(),
-          }),
-        );
+        // Removed verbose speech buffer logging
         break;
 
       case 'conversation.item.input_audio_transcription.completed':
         const transcript = message.transcript;
-        this.logger.log(
-          `🎤 FINAL TRANSCRIPT for stream ${streamSid}: "${transcript}"`,
-        );
+
+        // Check for empty or missing transcript
+        if (!transcript || transcript.trim() === '') {
+          this.logger.error(
+            `🎤 EMPTY TRANSCRIPT for stream ${streamSid}! Duration: ${message.usage?.seconds}s. This will cause AI to respond with random context.`,
+          );
+          this.logger.warn(
+            `🎤 Empty transcript details: ${JSON.stringify(message, null, 2)}`,
+          );
+        } else {
+          this.logger.log(
+            `🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`,
+          );
+        }
 
         // Store final transcript
         await this.redis.set(
           `call:${session.callSid}:stt:last_final`,
-          transcript,
+          transcript || '',
           7200,
         );
+
+        // Always forward transcripts to IVR orchestrator for detection/processing
+        if (transcript) {
+          // Get call ID from database
+          const prisma = this.coldStartService.getPrismaClient();
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            await this.ivrOrchestrator.handleAsrFinal(
+              session.callSid,
+              call.id,
+              transcript,
+            );
+          }
+        }
 
         // Publish event
         await this.redis.publish(
           `call:${session.callSid}:events`,
           JSON.stringify({
             type: 'final',
-            text: transcript,
+            text: transcript || '',
             timestamp: new Date().toISOString(),
           }),
         );
 
-        session.events.emit('final', transcript);
+        session.events.emit('final', transcript || '');
         break;
 
       case 'conversation.item.input_audio_transcription.delta':
-        // Handle partial transcription
-        this.logger.log(`🎤 PARTIAL TRANSCRIPT for stream ${streamSid}: "${message.delta}"`);
+        // Always forward partial transcripts to IVR for detection/processing
+        const partialTranscript = message.delta;
+        if (partialTranscript) {
+          // Get call ID from database
+          const prisma = this.coldStartService.getPrismaClient();
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            await this.ivrOrchestrator.handleAsrPartial(
+              session.callSid,
+              call.id,
+              partialTranscript,
+            );
+          }
+        }
         break;
 
       case 'conversation.item.input_audio_transcription.failed':
@@ -13702,65 +14151,53 @@ export class RealtimeClientService {
       case 'response.audio.delta':
         // Handle TTS audio chunks (g711_ulaw format, ready for Twilio)
         if (message.delta) {
+          // Check if we're in IVR mode - if so, suppress OpenAI responses
+          const ivrModeTts = await this.redis.get(
+            `call:${session.callSid}:ivr:mode`,
+          );
+          if (ivrModeTts === 'on') {
+            // Suppress OpenAI TTS during IVR mode
+            break;
+          }
+
           const muLawBuffer = Buffer.from(message.delta, 'base64');
 
           session.events.emit('tts_chunk', muLawBuffer);
 
           // Handle through TtsPlayerService (no conversion needed)
           await this.handleTtsChunk(session.callSid, streamSid, muLawBuffer);
+
+          // Removed verbose TTS chunk logging
         }
         break;
 
       case 'response.audio.done':
-        this.logger.debug(`Audio response completed for stream ${streamSid}`);
-        await this.redis.publish(
-          `call:${session.callSid}:events`,
-          JSON.stringify({
-            type: 'tts_complete',
-            timestamp: new Date().toISOString(),
-          }),
-        );
-        break;
-
       case 'response.audio_transcript.delta':
-        // Handle partial text response (for logging)
-        if (message.delta) {
-          this.logger.debug(`Assistant partial: ${message.delta}`);
-        }
+        // Removed verbose response logging
         break;
 
       case 'response.audio_transcript.done':
         // Handle complete text response
-        this.logger.log(`🤖 ASSISTANT RESPONSE: "${message.transcript}"`);
-        break;
-
-      case 'response.output_item.added':
-        this.logger.log(`🤖 AI RESPONSE ITEM ADDED: ${JSON.stringify(message.item, null, 2)}`);
-        break;
-
-      case 'response.done':
-        this.logger.debug(`Response completed for stream ${streamSid}`);
-        this.logger.log(`🔍 RESPONSE DONE DETAILS: ${JSON.stringify(message.response, null, 2)}`);
+        this.logger.log(
+          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${message.transcript}"`,
+        );
         break;
 
       case 'error':
         this.logger.error(
-          `OpenAI error for stream ${streamSid}: ${JSON.stringify(message.error)}`,
+          `⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`,
         );
         break;
 
+      case 'response.output_item.added':
+      case 'response.done':
       case 'conversation.item.created':
-        this.logger.debug(`Conversation item created for stream ${streamSid}: ${JSON.stringify(message, null, 2)}`);
-        break;
-        
       case 'input_audio_buffer.committed':
-        this.logger.debug(`Audio buffer committed for stream ${streamSid}`);
+        // Removed verbose response/conversation logging
         break;
-      
+
       default:
-        this.logger.debug(
-          `Unhandled message type ${message.type} for stream ${streamSid}: ${JSON.stringify(message, null, 2)}`,
-        );
+      // Removed verbose unhandled message logging
     }
   }
 
@@ -13832,26 +14269,31 @@ export class RealtimeClientService {
 
 ```
 
-## ./src/voice/voice.service.ts
 
-```javascript
+## File: ./src/voice/voice.service.ts
+
+```
 import { Injectable, Logger } from '@nestjs/common';
 import * as twilio from 'twilio';
 import { ColdStartService } from './cold-start.service';
+import { RedisService } from './redis.service';
 
 @Injectable()
 export class VoiceService {
   private readonly logger = new Logger(VoiceService.name);
   private twilioClient: twilio.Twilio;
 
-  constructor(private readonly coldStartService: ColdStartService) {
+  constructor(
+    private readonly coldStartService: ColdStartService,
+    private readonly redis: RedisService,
+  ) {
     this.twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
       process.env.TWILIO_AUTH_TOKEN,
     );
   }
 
-  async initiateCall(to: string, hospital?: string): Promise<string> {
+  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] }): Promise<string> {
     const publicUrl =
       process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`;
 
@@ -13881,6 +14323,20 @@ export class VoiceService {
         },
       });
 
+      // Store IVR goal if provided
+      if (ivrGoal) {
+        const goalWithDefaults = {
+          target: ivrGoal.target,
+          synonyms: ivrGoal.synonyms || [],
+        };
+        await this.redis.setex(
+          `call:${call.sid}:ivr:goal`,
+          7200, // 2 hours
+          JSON.stringify(goalWithDefaults),
+        );
+        this.logger.log(`Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalWithDefaults)}`);
+      }
+
       this.logger.log(`Call initiated: ${call.sid}, DB ID: ${callRecord.id}`);
       return callRecord.id;
     } catch (error) {
@@ -13889,12 +14345,31 @@ export class VoiceService {
     }
   }
 
-  generateAnswerTwiML(): string {
+  async getHospitalFromCall(callSid: string): Promise<string | undefined> {
+    if (!callSid) return undefined;
+    
+    try {
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findFirst({
+        where: {
+          twilioCallSid: callSid,
+        },
+        select: {
+          businessName: true,
+        },
+      });
+
+      return call?.businessName === 'Unknown' ? undefined : call?.businessName;
+    } catch (error) {
+      this.logger.error('Failed to get hospital from call:', error);
+      return undefined;
+    }
+  }
+
+  generateAnswerTwiML(hospital?: string): string {
     const twiml = new twilio.twiml.VoiceResponse();
 
-    // Add greeting before connecting stream
-    twiml.say('Hi, one moment...');
-
+    // Connect directly to stream - OpenAI will handle the greeting
     const connect = twiml.connect();
     connect.stream({
       url: `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`,
@@ -13908,18 +14383,25 @@ export class VoiceService {
 
 ```
 
-## ./src/voice/voice.controller.ts
 
-```javascript
-import { Body, Controller, Get, Logger, Post, Res } from '@nestjs/common';
+## File: ./src/voice/voice.controller.ts
+
+```
+import { Body, Controller, Get, Logger, Post, Res, Param } from '@nestjs/common';
 import { Response } from 'express';
 import { VoiceService } from './voice.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { ColdStartService } from './cold-start.service';
 
 @Controller()
 export class VoiceController {
   private readonly logger = new Logger(VoiceController.name);
 
-  constructor(private readonly voiceService: VoiceService) {}
+  constructor(
+    private readonly voiceService: VoiceService,
+    private readonly ivrOrchestrator: IvrOrchestratorService,
+    private readonly coldStartService: ColdStartService,
+  ) {}
 
   @Get('healthz')
   getHealth() {
@@ -13930,35 +14412,130 @@ export class VoiceController {
   }
 
   @Post('calls/start')
-  async startCall(@Body() body: { to: string; hospital?: string }) {
-    const { to, hospital } = body;
+  async startCall(@Body() body: { 
+    to: string; 
+    hospital?: string;
+    ivrGoal?: { target: string; synonyms?: string[] };
+  }) {
+    const { to, hospital, ivrGoal } = body;
     this.logger.log(`Starting outbound call to ${to}`);
 
-    const callId = await this.voiceService.initiateCall(to, hospital);
+    const callId = await this.voiceService.initiateCall(to, hospital, ivrGoal);
 
     return { callId };
   }
 
   @Post('voice/answer')
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async handleVoiceAnswer(@Res() res: Response) {
+  async handleVoiceAnswer(@Body() body: any, @Res() res: Response) {
     const answeredAt = new Date().toISOString();
     this.logger.log(`Call answered at: ${answeredAt}`);
 
-    const twiml = this.voiceService.generateAnswerTwiML();
+    // Get hospital name from call record using CallSid
+    const hospital = await this.voiceService.getHospitalFromCall(body.CallSid);
+    
+    const twiml = this.voiceService.generateAnswerTwiML(hospital);
     const twimlReturnedAt = new Date().toISOString();
     this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
 
     res.status(200).type('text/xml'); // TwiML markup language header response type
     res.send(twiml);
   }
+
+  // Test endpoints for IVR functionality
+  @Post('test/ivr/simulate-transcript')
+  async simulateTranscript(@Body() body: { 
+    callSid: string; 
+    text: string; 
+    type?: 'final' | 'partial';
+  }) {
+    const { callSid, text, type = 'final' } = body;
+    
+    // Get or create a call record
+    const prisma = this.coldStartService.getPrismaClient();
+    let call = await prisma.call.findUnique({
+      where: { twilioCallSid: callSid },
+    });
+    
+    if (!call) {
+      call = await prisma.call.create({
+        data: {
+          twilioCallSid: callSid,
+          from: '+1234567890',
+          to: '+0987654321',
+          businessName: 'Test Hospital',
+          status: 'in-progress',
+          answeredAt: new Date(),
+        },
+      });
+    }
+
+    // Simulate ASR transcript
+    if (type === 'final') {
+      await this.ivrOrchestrator.handleAsrFinal(callSid, call.id, text);
+    } else {
+      await this.ivrOrchestrator.handleAsrPartial(callSid, call.id, text);
+    }
+
+    return { 
+      success: true, 
+      message: `Simulated ${type} transcript: "${text}"`,
+      callId: call.id 
+    };
+  }
+
+  @Post('test/ivr/simulate-dtmf')
+  async simulateDtmf(@Body() body: { callSid: string; digit: string; }) {
+    const { callSid, digit } = body;
+    
+    const prisma = this.coldStartService.getPrismaClient();
+    const call = await prisma.call.findUnique({
+      where: { twilioCallSid: callSid },
+    });
+    
+    if (!call) {
+      return { error: 'Call not found' };
+    }
+
+    await this.ivrOrchestrator.handleDtmfInbound(callSid, call.id, digit);
+    
+    return { 
+      success: true, 
+      message: `Simulated DTMF: "${digit}"` 
+    };
+  }
+
+  @Get('test/ivr/status/:callSid')
+  async getIvrStatus(@Param('callSid') callSid: string) {
+    
+    const prisma = this.coldStartService.getPrismaClient();
+    const call = await prisma.call.findUnique({
+      where: { twilioCallSid: callSid },
+      include: { ivrSteps: { orderBy: { seq: 'asc' } } },
+    });
+    
+    if (!call) {
+      return { error: 'Call not found' };
+    }
+
+    return {
+      call: {
+        id: call.id,
+        twilioCallSid: call.twilioCallSid,
+        status: call.status,
+        businessName: call.businessName,
+      },
+      ivrSteps: call.ivrSteps,
+      totalSteps: call.ivrSteps.length,
+    };
+  }
 }
 
 ```
 
-## ./src/voice/voice.service.spec.ts
 
-```javascript
+## File: ./src/voice/voice.service.spec.ts
+
+```
 import { Test, TestingModule } from '@nestjs/testing';
 import { ColdStartService } from './cold-start.service';
 import { VoiceService } from './voice.service';
@@ -14074,9 +14651,10 @@ describe('VoiceService', () => {
 
 ```
 
-## ./src/voice/voice.controller.spec.ts
 
-```javascript
+## File: ./src/voice/voice.controller.spec.ts
+
+```
 import { Test, TestingModule } from '@nestjs/testing';
 import { VoiceController } from './voice.controller';
 import { VoiceService } from './voice.service';
@@ -14120,9 +14698,10 @@ describe('VoiceController', () => {
 
 ```
 
-## ./src/voice/tts-player.service.ts
 
-```javascript
+## File: ./src/voice/tts-player.service.ts
+
+```
 import { Injectable, Logger } from '@nestjs/common';
 import {
   TwilioClearEvent,
@@ -14203,7 +14782,6 @@ export class TtsPlayerService {
 
           if (ws.readyState === ws.OPEN) {
             ws.send(JSON.stringify(mediaMessage));
-            this.logger.debug(`Sent audio chunk for stream ${streamSid}`);
           } else {
             this.logger.warn(`WebSocket not open for stream ${streamSid}`);
             this.stopLoop(streamSid);
@@ -14218,7 +14796,7 @@ export class TtsPlayerService {
             if (queueLength === 0) {
               flags.playing = false;
               await this.redis.setJson(`call:${callSid}:flags`, flags, 7200);
-              this.logger.debug(`Marked playing=false for call ${callSid}`);
+              // Removed frequent playing flag logging
             }
           }
         }
@@ -14326,9 +14904,10 @@ export class TtsPlayerService {
 
 ```
 
-## ./src/voice/audio-utils.spec.ts
 
-```plain
+## File: ./src/voice/audio-utils.spec.ts
+
+```
 import {
   base64MuLawToPCM16,
   calculateRMS,
@@ -14553,9 +15132,10 @@ describe('AudioUtils', () => {
 
 ```
 
-## ./src/voice/interfaces/twilio.interfaces.ts
 
-```plain
+## File: ./src/voice/interfaces/twilio.interfaces.ts
+
+```
 export interface TwilioStartEvent {
   event: 'start';
   sequenceNumber: string;
@@ -14626,9 +15206,10 @@ export type TwilioOutboundEvent =
 
 ```
 
-## ./src/voice/cold-start.service.ts
 
-```javascript
+## File: ./src/voice/cold-start.service.ts
+
+```
 import {
   Injectable,
   Logger,
@@ -14693,9 +15274,10 @@ export class ColdStartService implements OnModuleInit, OnModuleDestroy {
 
 ```
 
-## ./src/scripts/seed.ts
 
-```javascript
+## File: ./src/scripts/seed.ts
+
+```
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -14749,20 +15331,10 @@ main()
 
 ```
 
-## ./src/scripts/tunnel.sh
 
-```x-shellscript
-#!/bin/bash
+## File: ./src/main.ts
 
-PORT=${PORT:-3000}
-
-echo "Starting ngrok tunnel on port $PORT..."
-ngrok http --url=brave-marmot-mistakenly.ngrok-free.app $PORT
 ```
-
-## ./src/main.ts
-
-```javascript
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
@@ -14786,9 +15358,523 @@ bootstrap();
 
 ```
 
-## ./src/conv-engine/index.ts
 
-```javascript
+## File: ./src/conv-engine/ivr.ts
+
+```
+export interface Goal {
+  target: string;
+  synonyms: string[];
+}
+
+export type IvrState =
+  | { type: 'Idle' }
+  | { type: 'ListeningPrompt'; acc: string; startedAt: number }
+  | { type: 'Deciding'; promptText: string }
+  | { type: 'SendingDTMF'; digits: string }
+  | { type: 'WaitingPrompt'; until: number }
+  | { type: 'Speaking'; text: string; until: number }
+  | { type: 'Done'; reason?: string };
+
+export type IvrEvent =
+  | { kind: 'asr.partial'; text: string }
+  | { kind: 'asr.final'; text: string }
+  | { kind: 'timeout' }
+  | { kind: 'stream.restarted'; streamSid: string }
+  | { kind: 'human.detected' }
+  | { kind: 'dtmf.inbound'; digit: string }
+  | { kind: 'error'; message: string };
+
+export type IvrEffect =
+  | { do: 'sendDTMF'; digits: string }
+  | { do: 'speak'; text: string }
+  | { do: 'wait'; ms: number }
+  | { do: 'capturePrompt'; text: string }
+  | { do: 'logStep'; step: any }
+  | { do: 'setMode'; mode: 'on' | 'off' };
+
+const PROMPT_SILENCE_TIMEOUT_MS = 500;
+const WAIT_AFTER_DTMF_MS = 800;
+const WAIT_AFTER_SPEAK_MS = 500;
+const MAX_PROMPT_LENGTH = 1000;
+
+function detectIvrCues(text: string): boolean {
+  const ivrPatterns = [
+    /press\s+\d/i,
+    /for\s+\w+\s+press/i,
+    /press\s+\d+\s+for/i,
+    /say\s+\w+/i,
+    /to\s+reach\s+\w+/i,
+    /if you know your party's extension/i,
+    /please select from the following/i,
+    /main menu/i,
+    /dial\s+it\s+at\s+any\s+time/i,
+    /extension.*dial/i,
+    /for.*support.*press/i,
+    /for.*sales.*press/i,
+    /for.*billing.*press/i,
+  ];
+  return ivrPatterns.some(pattern => pattern.test(text));
+}
+
+function detectHumanGreeting(text: string): boolean {
+  const humanPatterns = [
+    /^(hello|hi|hey|good\s+(morning|afternoon|evening))/i,
+    /this is\s+\w+/i,
+    /you'?re speaking with/i,
+    /how (can|may) I (help|assist)/i,
+    /thank you for calling/i,
+  ];
+  
+  const hasMenuConstructs = /press\s+\d|say\s+\w+|for\s+\w+\s+press/i.test(text);
+  
+  return !hasMenuConstructs && humanPatterns.some(pattern => pattern.test(text));
+}
+
+export function reduce(
+  state: IvrState,
+  event: IvrEvent,
+  goal?: Goal
+): { state: IvrState; effects: IvrEffect[] } {
+  const effects: IvrEffect[] = [];
+  const now = Date.now();
+
+  switch (state.type) {
+    case 'Idle':
+      if (event.kind === 'asr.final' && detectIvrCues(event.text)) {
+        effects.push({ do: 'setMode', mode: 'on' });
+        effects.push({ do: 'capturePrompt', text: event.text });
+        return {
+          state: { type: 'ListeningPrompt', acc: event.text, startedAt: now },
+          effects,
+        };
+      }
+      return { state, effects };
+
+    case 'ListeningPrompt':
+      if (event.kind === 'human.detected') {
+        effects.push({ do: 'setMode', mode: 'off' });
+        effects.push({ do: 'logStep', step: { inputType: 'system', inputValue: 'human_detected' } });
+        return {
+          state: { type: 'Done', reason: 'human_detected' },
+          effects,
+        };
+      }
+
+      if (event.kind === 'asr.partial') {
+        const newAcc = state.acc + ' ' + event.text;
+        if (newAcc.length > MAX_PROMPT_LENGTH) {
+          return {
+            state: { type: 'Deciding', promptText: state.acc },
+            effects,
+          };
+        }
+        return {
+          state: { ...state, acc: newAcc.trim() },
+          effects,
+        };
+      }
+
+      if (event.kind === 'asr.final') {
+        const newAcc = state.acc + ' ' + event.text;
+        
+        if (detectHumanGreeting(newAcc)) {
+          effects.push({ do: 'setMode', mode: 'off' });
+          effects.push({ do: 'logStep', step: { inputType: 'system', inputValue: 'human_detected' } });
+          return {
+            state: { type: 'Done', reason: 'human_detected' },
+            effects,
+          };
+        }
+
+        return {
+          state: { ...state, acc: newAcc.trim(), startedAt: now },
+          effects,
+        };
+      }
+
+      if (event.kind === 'timeout' && now - state.startedAt >= PROMPT_SILENCE_TIMEOUT_MS) {
+        if (state.acc.trim()) {
+          return {
+            state: { type: 'Deciding', promptText: state.acc },
+            effects,
+          };
+        }
+        return { state, effects };
+      }
+
+      return { state, effects };
+
+    case 'Deciding':
+      const { matchPrompt } = require('./ivr-matcher');
+      const match = matchPrompt(state.promptText, goal);
+
+      if (match.action === 'DTMF' && match.value) {
+        effects.push({
+          do: 'logStep',
+          step: {
+            inputType: 'dtmf',
+            inputValue: match.value,
+            promptText: state.promptText,
+            matchedRule: match.ruleKey,
+            decisionScore: match.score,
+          },
+        });
+        effects.push({ do: 'sendDTMF', digits: match.value });
+        return {
+          state: { type: 'SendingDTMF', digits: match.value },
+          effects,
+        };
+      }
+
+      if (match.action === 'SPEAK' && match.value) {
+        effects.push({
+          do: 'logStep',
+          step: {
+            inputType: 'speech',
+            inputValue: match.value,
+            promptText: state.promptText,
+            matchedRule: match.ruleKey,
+            decisionScore: match.score,
+          },
+        });
+        effects.push({ do: 'speak', text: match.value });
+        return {
+          state: { type: 'Speaking', text: match.value, until: now + 2000 },
+          effects,
+        };
+      }
+
+      return {
+        state: { type: 'ListeningPrompt', acc: '', startedAt: now },
+        effects,
+      };
+
+    case 'SendingDTMF':
+      if (event.kind === 'stream.restarted') {
+        return {
+          state: { type: 'WaitingPrompt', until: now + WAIT_AFTER_DTMF_MS },
+          effects,
+        };
+      }
+      return { state, effects };
+
+    case 'WaitingPrompt':
+      if (event.kind === 'timeout' && now >= state.until) {
+        return {
+          state: { type: 'ListeningPrompt', acc: '', startedAt: now },
+          effects,
+        };
+      }
+      return { state, effects };
+
+    case 'Speaking':
+      if (event.kind === 'timeout' && now >= state.until) {
+        effects.push({ do: 'wait', ms: WAIT_AFTER_SPEAK_MS });
+        return {
+          state: { type: 'WaitingPrompt', until: now + WAIT_AFTER_SPEAK_MS },
+          effects,
+        };
+      }
+      return { state, effects };
+
+    case 'Done':
+      return { state, effects };
+
+    default:
+      return { state, effects };
+  }
+}
+
+export function getInitialState(): IvrState {
+  return { type: 'Idle' };
+}
+
+export function shouldEnterIvrMode(text: string): boolean {
+  return detectIvrCues(text);
+}
+
+export function isHumanDetected(text: string): boolean {
+  return detectHumanGreeting(text);
+}
+```
+
+
+## File: ./src/conv-engine/ivr-matcher.ts
+
+```
+import { Goal } from './ivr';
+
+export interface MatchResult {
+  action: 'DTMF' | 'SPEAK' | null;
+  value?: string;
+  score: number;
+  ruleKey?: string;
+}
+
+interface Rule {
+  key: string;
+  pattern: RegExp;
+  action: 'DTMF' | 'SPEAK';
+  extractValue: (match: RegExpMatchArray) => string;
+  departmentKeywords?: string[];
+}
+
+const DTMF_RULES: Rule[] = [
+  {
+    key: 'admin_press',
+    pattern: /for\s+(administration|admin)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['administration', 'admin'],
+  },
+  {
+    key: 'billing_press',
+    pattern: /for\s+(billing|accounts\s+payable|payments?)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['billing', 'accounts', 'payable', 'payment', 'payments'],
+  },
+  {
+    key: 'billing_press_alt',
+    pattern: /press\s+(\d)\s+for\s+(billing|accounts\s+payable|payments?)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[1]}`,
+    departmentKeywords: ['billing', 'accounts', 'payable', 'payment', 'payments'],
+  },
+  {
+    key: 'operator_press',
+    pattern: /(for|to\s+reach)\s+(the\s+)?(operator|reception|receptionist)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[4]}`,
+    departmentKeywords: ['operator', 'reception', 'receptionist'],
+  },
+  {
+    key: 'appointments_press',
+    pattern: /for\s+(appointments?|scheduling)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['appointment', 'appointments', 'scheduling', 'schedule'],
+  },
+  {
+    key: 'tech_support_press',
+    pattern: /for\s+(technical\s+support|help\s+desk|it\s+support)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['technical', 'support', 'help', 'desk', 'it'],
+  },
+  {
+    key: 'emergency_press',
+    pattern: /for\s+(emergency|emergencies|urgent)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['emergency', 'emergencies', 'urgent'],
+  },
+  {
+    key: 'pharmacy_press',
+    pattern: /for\s+(pharmacy|prescriptions?|medication)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['pharmacy', 'prescription', 'prescriptions', 'medication'],
+  },
+  {
+    key: 'medical_records_press',
+    pattern: /for\s+(medical\s+records|records|health\s+information)\s+press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['medical', 'records', 'health', 'information'],
+  },
+  {
+    key: 'press_digit_generic',
+    pattern: /press\s+(\d)\s+(for|or\s+say)\s+([\w\s]+)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[1]}`,
+    departmentKeywords: [],
+  },
+  {
+    key: 'support_press',
+    pattern: /for\s+(support|help|assistance)[,\s]*press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['support', 'help', 'assistance'],
+  },
+  {
+    key: 'sales_press',
+    pattern: /for\s+(sales|selling)[,\s]*press\s+(\d)/i,
+    action: 'DTMF',
+    extractValue: (match) => `w${match[2]}`,
+    departmentKeywords: ['sales', 'selling'],
+  },
+  {
+    key: 'press_zero_operator',
+    pattern: /press\s+(0|zero)\s+for\s+(operator|assistance)/i,
+    action: 'DTMF',
+    extractValue: (match) => 'w0',
+    departmentKeywords: ['operator', 'assistance'],
+  },
+  {
+    key: 'press_pound',
+    pattern: /press\s+(pound|#)\s+to\s+(continue|proceed)/i,
+    action: 'DTMF',
+    extractValue: () => 'w#',
+    departmentKeywords: [],
+  },
+  {
+    key: 'press_star',
+    pattern: /press\s+(star|\*)\s+to\s+(return|go\s+back)/i,
+    action: 'DTMF',
+    extractValue: () => 'w*',
+    departmentKeywords: [],
+  },
+];
+
+const SPEECH_RULES: Rule[] = [
+  {
+    key: 'say_operator',
+    pattern: /say\s+(operator|representative|agent)/i,
+    action: 'SPEAK',
+    extractValue: (match) => match[1].toLowerCase(),
+    departmentKeywords: ['operator', 'representative', 'agent'],
+  },
+  {
+    key: 'say_department',
+    pattern: /say\s+the\s+name\s+of\s+the\s+department/i,
+    action: 'SPEAK',
+    extractValue: () => '',
+    departmentKeywords: [],
+  },
+  {
+    key: 'say_yes_no',
+    pattern: /say\s+(yes|no)\s+to\s+(continue|proceed)/i,
+    action: 'SPEAK',
+    extractValue: (match) => match[1].toLowerCase(),
+    departmentKeywords: [],
+  },
+];
+
+const ALL_RULES = [...DTMF_RULES, ...SPEECH_RULES];
+
+function calculateGoalScore(rule: Rule, goal?: Goal): number {
+  if (!goal || !rule.departmentKeywords) return 0.5;
+
+  const targetLower = goal.target.toLowerCase();
+  const allSynonyms = [goal.target, ...goal.synonyms].map(s => s.toLowerCase());
+
+  if (rule.departmentKeywords.some(kw => kw === targetLower)) {
+    return 0.9;
+  }
+
+  if (rule.departmentKeywords.some(kw => 
+    allSynonyms.some(syn => syn.includes(kw) || kw.includes(syn))
+  )) {
+    return 0.7;
+  }
+
+  const hasRelatedWord = rule.departmentKeywords.some(kw =>
+    allSynonyms.some(syn => {
+      const kwWords = kw.split(/\s+/);
+      const synWords = syn.split(/\s+/);
+      return kwWords.some(w1 => synWords.some(w2 => w1 === w2));
+    })
+  );
+
+  if (hasRelatedWord) {
+    return 0.6;
+  }
+
+  return 0.3;
+}
+
+function findBestMatch(promptText: string, goal?: Goal): MatchResult {
+  const matches: Array<MatchResult & { rule: Rule }> = [];
+
+  for (const rule of ALL_RULES) {
+    const match = promptText.match(rule.pattern);
+    if (match) {
+      const goalScore = calculateGoalScore(rule, goal);
+      const value = rule.extractValue(match);
+      
+      matches.push({
+        action: rule.action,
+        value,
+        score: goalScore,
+        ruleKey: rule.key,
+        rule,
+      });
+    }
+  }
+
+  if (matches.length === 0) {
+    return { action: null, score: 0 };
+  }
+
+  matches.sort((a, b) => b.score - a.score);
+  const best = matches[0];
+
+  // Lower threshold when no goal, or accept higher scores with goal
+  if (goal && best.score < 0.35) {
+    return { action: null, score: best.score };
+  } else if (!goal && best.score < 0.4) {
+    return { action: null, score: best.score };
+  }
+
+  return {
+    action: best.action,
+    value: best.value,
+    score: best.score,
+    ruleKey: best.ruleKey,
+  };
+}
+
+export function matchPrompt(promptText: string, goal?: Goal): MatchResult {
+  const normalizedText = promptText.replace(/\s+/g, ' ').trim();
+  
+  // First try matching the full text
+  const fullMatch = findBestMatch(normalizedText, goal);
+  if (fullMatch.action && fullMatch.score >= 0.4) {
+    return fullMatch;
+  }
+  
+  // Then try individual sentences
+  const sentences = normalizedText.split(/[.!?]+/).filter(s => s.trim());
+  
+  let bestMatch: MatchResult = { action: null, score: 0 };
+  
+  for (const sentence of sentences) {
+    const match = findBestMatch(sentence, goal);
+    if (match.score > bestMatch.score) {
+      bestMatch = match;
+    }
+  }
+  
+  // Also try comma-separated parts for multi-option prompts
+  const parts = normalizedText.split(/,/).filter(s => s.trim());
+  for (const part of parts) {
+    const match = findBestMatch(part, goal);
+    if (match.score > bestMatch.score) {
+      bestMatch = match;
+    }
+  }
+  
+  return bestMatch;
+}
+
+export function buildDigits(options: {
+  waitMs?: number;
+  digits: string;
+  suffix?: string;
+}): string {
+  const { waitMs = 500, digits, suffix = '' } = options;
+  const waitCount = Math.ceil(waitMs / 500);
+  const waits = 'w'.repeat(waitCount);
+  return `${waits}${digits}${suffix}`;
+}
+```
+
+
+## File: ./src/conv-engine/index.ts
+
+```
 /* eslint-disable @typescript-eslint/no-unused-vars */
 export function processConversation(input: any): string {
   return 'ok';
@@ -14804,9 +15890,450 @@ export function updateConversationState(callSid: string, update: any): string {
 
 ```
 
-## ./src/app.service.ts
 
-```javascript
+## File: ./src/conv-engine/__tests__/ivr-matcher.spec.ts
+
+```
+import { matchPrompt, buildDigits } from '../ivr-matcher';
+import { Goal } from '../ivr';
+
+describe('IVR Matcher', () => {
+  describe('matchPrompt', () => {
+    describe('DTMF matching', () => {
+      it('should match basic press digit patterns', () => {
+        const result = matchPrompt('Press 1 for sales');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w1');
+        expect(result.ruleKey).toBe('press_digit_generic');
+      });
+
+      it('should match department-specific patterns', () => {
+        const result = matchPrompt('For billing press 3');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w3');
+        expect(result.ruleKey).toBe('billing_press');
+      });
+
+      it('should match operator patterns', () => {
+        const result = matchPrompt('To reach the operator press 0');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w0');
+        expect(result.ruleKey).toBe('operator_press');
+      });
+
+      it('should match appointments pattern', () => {
+        const result = matchPrompt('For appointments press 1');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w1');
+        expect(result.ruleKey).toBe('appointments_press');
+      });
+
+      it('should match pharmacy pattern', () => {
+        const result = matchPrompt('For pharmacy press 4');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w4');
+        expect(result.ruleKey).toBe('pharmacy_press');
+      });
+
+      it('should match pound and star keys', () => {
+        let result = matchPrompt('Press pound to continue');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w#');
+        
+        result = matchPrompt('Press star to go back');
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w*');
+      });
+    });
+
+    describe('Speech matching', () => {
+      it('should match say operator pattern', () => {
+        const result = matchPrompt('Say operator to speak with someone');
+        expect(result.action).toBe('SPEAK');
+        expect(result.value).toBe('operator');
+        expect(result.ruleKey).toBe('say_operator');
+      });
+
+      it('should match say representative', () => {
+        const result = matchPrompt('Say representative for assistance');
+        expect(result.action).toBe('SPEAK');
+        expect(result.value).toBe('representative');
+      });
+
+      it('should match yes/no patterns', () => {
+        const result = matchPrompt('Say yes to continue');
+        expect(result.action).toBe('SPEAK');
+        expect(result.value).toBe('yes');
+        expect(result.ruleKey).toBe('say_yes_no');
+      });
+    });
+
+    describe('Goal-aware scoring', () => {
+      it('should prefer matches aligned with goal', () => {
+        const prompt = 'Press 1 for sales, press 2 for billing, press 3 for support';
+        const goal: Goal = { target: 'billing', synonyms: ['accounts', 'payment'] };
+        
+        const result = matchPrompt(prompt, goal);
+        
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w2');
+        expect(result.score).toBeGreaterThan(0.5);
+      });
+
+      it('should score exact goal matches highest', () => {
+        const prompt = 'For billing press 2';
+        const goal: Goal = { target: 'billing', synonyms: [] };
+        
+        const result = matchPrompt(prompt, goal);
+        
+        expect(result.score).toBeGreaterThanOrEqual(0.9);
+      });
+
+      it('should score synonym matches well', () => {
+        const prompt = 'For accounts payable press 2';
+        const goal: Goal = { target: 'billing', synonyms: ['accounts payable', 'payments'] };
+        
+        const result = matchPrompt(prompt, goal);
+        
+        expect(result.score).toBeGreaterThanOrEqual(0.7);
+      });
+
+      it('should score unrelated matches low', () => {
+        const prompt = 'For technical support press 4';
+        const goal: Goal = { target: 'billing', synonyms: ['payment'] };
+        
+        const result = matchPrompt(prompt, goal);
+        
+        expect(result.score).toBeLessThan(0.5);
+      });
+
+      it('should not match when score too low with goal', () => {
+        const prompt = 'Press 1 for emergency';
+        const goal: Goal = { target: 'billing', synonyms: [] };
+        
+        const result = matchPrompt(prompt, goal);
+        
+        // Should match but with low score due to goal mismatch
+        if (result.action) {
+          expect(result.score).toBeLessThan(0.5);
+        }
+      });
+    });
+
+    describe('Complex prompt handling', () => {
+      it('should handle multi-sentence prompts', () => {
+        const prompt = 'Welcome to our system. Press 1 for sales. Press 2 for support.';
+        
+        const result = matchPrompt(prompt);
+        
+        expect(result.action).toBe('DTMF');
+        expect(['w1', 'w2']).toContain(result.value);
+      });
+
+      it('should handle prompts with both DTMF and speech options', () => {
+        const prompt = 'Press 1 or say sales for the sales department';
+        
+        const result = matchPrompt(prompt);
+        
+        // Should prefer DTMF
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w1');
+      });
+
+      it('should normalize whitespace in prompts', () => {
+        const prompt = '  Press    1    for     sales  ';
+        
+        const result = matchPrompt(prompt);
+        
+        expect(result.action).toBe('DTMF');
+        expect(result.value).toBe('w1');
+      });
+    });
+
+    describe('No match scenarios', () => {
+      it('should return null action for non-IVR text', () => {
+        const result = matchPrompt('Hello, how can I help you today?');
+        
+        expect(result.action).toBeNull();
+        expect(result.score).toBe(0);
+      });
+
+      it('should return null for greeting text', () => {
+        const result = matchPrompt('Thank you for calling ACME Corporation');
+        
+        expect(result.action).toBeNull();
+      });
+    });
+  });
+
+  describe('buildDigits', () => {
+    it('should add default wait prefix', () => {
+      const result = buildDigits({ digits: '1' });
+      expect(result).toBe('w1');
+    });
+
+    it('should add multiple waits for longer delays', () => {
+      const result = buildDigits({ waitMs: 1000, digits: '2' });
+      expect(result).toBe('ww2');
+    });
+
+    it('should add suffix when provided', () => {
+      const result = buildDigits({ digits: '3', suffix: '#' });
+      expect(result).toBe('w3#');
+    });
+
+    it('should handle all options together', () => {
+      const result = buildDigits({ waitMs: 1500, digits: '456', suffix: '#' });
+      expect(result).toBe('www456#');
+    });
+
+    it('should handle zero wait time', () => {
+      const result = buildDigits({ waitMs: 0, digits: '1' });
+      expect(result).toBe('1');
+    });
+  });
+});
+```
+
+
+## File: ./src/conv-engine/__tests__/ivr.spec.ts
+
+```
+import { reduce, getInitialState, shouldEnterIvrMode, isHumanDetected, IvrState, IvrEvent, Goal } from '../ivr';
+
+describe('IVR State Machine', () => {
+  describe('shouldEnterIvrMode', () => {
+    it('should detect IVR cues', () => {
+      expect(shouldEnterIvrMode('Press 1 for sales')).toBe(true);
+      expect(shouldEnterIvrMode('For billing press 2')).toBe(true);
+      expect(shouldEnterIvrMode('Say operator to speak with someone')).toBe(true);
+      expect(shouldEnterIvrMode('Please select from the following options')).toBe(true);
+      expect(shouldEnterIvrMode('Main menu')).toBe(true);
+    });
+
+    it('should not detect IVR in normal conversation', () => {
+      expect(shouldEnterIvrMode('Hello, how can I help you?')).toBe(false);
+      expect(shouldEnterIvrMode('Thank you for calling')).toBe(false);
+      expect(shouldEnterIvrMode('My name is John')).toBe(false);
+    });
+  });
+
+  describe('isHumanDetected', () => {
+    it('should detect human greetings', () => {
+      expect(isHumanDetected('Hello, this is Sarah speaking')).toBe(true);
+      expect(isHumanDetected('Good morning, how can I help you today?')).toBe(true);
+      expect(isHumanDetected("Hi, you're speaking with the billing department")).toBe(true);
+    });
+
+    it('should not detect human in IVR prompts', () => {
+      expect(isHumanDetected('Press 1 for sales, press 2 for support')).toBe(false);
+      expect(isHumanDetected('Say yes to continue')).toBe(false);
+      expect(isHumanDetected('For billing press 3')).toBe(false);
+    });
+  });
+
+  describe('State Transitions', () => {
+    it('should transition from Idle to ListeningPrompt on IVR detection', () => {
+      const state: IvrState = { type: 'Idle' };
+      const event: IvrEvent = { kind: 'asr.final', text: 'Press 1 for sales, press 2 for support' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('ListeningPrompt');
+      expect(result.effects).toContainEqual({ do: 'setMode', mode: 'on' });
+      expect(result.effects).toContainEqual({ 
+        do: 'capturePrompt', 
+        text: 'Press 1 for sales, press 2 for support' 
+      });
+    });
+
+    it('should accumulate partial text in ListeningPrompt', () => {
+      const state: IvrState = { 
+        type: 'ListeningPrompt', 
+        acc: 'Press 1 for sales', 
+        startedAt: Date.now() 
+      };
+      const event: IvrEvent = { kind: 'asr.partial', text: 'press 2 for support' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('ListeningPrompt');
+      expect((result.state as any).acc).toBe('Press 1 for sales press 2 for support');
+    });
+
+    it('should transition to Deciding on timeout after silence', () => {
+      const state: IvrState = { 
+        type: 'ListeningPrompt', 
+        acc: 'Press 1 for sales', 
+        startedAt: Date.now() - 1000 // 1 second ago
+      };
+      const event: IvrEvent = { kind: 'timeout' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('Deciding');
+      expect((result.state as any).promptText).toBe('Press 1 for sales');
+    });
+
+    it('should transition to SendingDTMF when matching DTMF rule', () => {
+      const state: IvrState = { 
+        type: 'Deciding', 
+        promptText: 'For billing press 3' 
+      };
+      const goal: Goal = { target: 'billing', synonyms: ['accounts', 'payment'] };
+      
+      const result = reduce(state, { kind: 'timeout' }, goal);
+      
+      expect(result.state.type).toBe('SendingDTMF');
+      expect((result.state as any).digits).toMatch(/w3/);
+      expect(result.effects).toContainEqual(
+        expect.objectContaining({ 
+          do: 'sendDTMF', 
+          digits: expect.stringMatching(/w3/) 
+        })
+      );
+    });
+
+    it('should transition to WaitingPrompt after stream restart', () => {
+      const state: IvrState = { type: 'SendingDTMF', digits: 'w3' };
+      const event: IvrEvent = { kind: 'stream.restarted', streamSid: 'new-sid' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('WaitingPrompt');
+      expect((result.state as any).until).toBeGreaterThan(Date.now());
+    });
+
+    it('should return to ListeningPrompt after waiting', () => {
+      const state: IvrState = { 
+        type: 'WaitingPrompt', 
+        until: Date.now() - 100 // past the wait time
+      };
+      const event: IvrEvent = { kind: 'timeout' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('ListeningPrompt');
+    });
+
+    it('should transition to Speaking when matching speech rule', () => {
+      const state: IvrState = { 
+        type: 'Deciding', 
+        promptText: 'Say operator to speak with someone' 
+      };
+      const goal: Goal = { target: 'operator', synonyms: ['agent', 'representative'] };
+      
+      const result = reduce(state, { kind: 'timeout' }, goal);
+      
+      expect(result.state.type).toBe('Speaking');
+      expect((result.state as any).text).toBe('operator');
+      expect(result.effects).toContainEqual({ do: 'speak', text: 'operator' });
+    });
+
+    it('should transition to Done on human detection', () => {
+      const state: IvrState = { 
+        type: 'ListeningPrompt', 
+        acc: '', 
+        startedAt: Date.now() 
+      };
+      const event: IvrEvent = { kind: 'human.detected' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('Done');
+      expect((result.state as any).reason).toBe('human_detected');
+      expect(result.effects).toContainEqual({ do: 'setMode', mode: 'off' });
+    });
+
+    it('should detect human in final ASR and transition to Done', () => {
+      const state: IvrState = { 
+        type: 'ListeningPrompt', 
+        acc: '', 
+        startedAt: Date.now() 
+      };
+      const event: IvrEvent = { 
+        kind: 'asr.final', 
+        text: 'Hello, this is Sarah from billing, how can I help you?' 
+      };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('Done');
+      expect((result.state as any).reason).toBe('human_detected');
+    });
+
+    it('should handle long prompts by truncating', () => {
+      const longText = 'a'.repeat(500);
+      const state: IvrState = { 
+        type: 'ListeningPrompt', 
+        acc: 'b'.repeat(600), 
+        startedAt: Date.now() 
+      };
+      const event: IvrEvent = { kind: 'asr.partial', text: longText };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('Deciding');
+    });
+
+    it('should remain in Done state', () => {
+      const state: IvrState = { type: 'Done' };
+      const event: IvrEvent = { kind: 'asr.final', text: 'anything' };
+      
+      const result = reduce(state, event);
+      
+      expect(result.state.type).toBe('Done');
+      expect(result.effects).toHaveLength(0);
+    });
+  });
+
+  describe('Effect Generation', () => {
+    it('should generate logStep effect with correct data', () => {
+      const state: IvrState = { 
+        type: 'Deciding', 
+        promptText: 'For billing press 3' 
+      };
+      const goal: Goal = { target: 'billing', synonyms: [] };
+      
+      const result = reduce(state, { kind: 'timeout' }, goal);
+      
+      const logEffect = result.effects.find(e => e.do === 'logStep');
+      expect(logEffect).toBeDefined();
+      expect(logEffect?.step).toMatchObject({
+        inputType: 'dtmf',
+        inputValue: expect.stringMatching(/w3/),
+        promptText: 'For billing press 3',
+        matchedRule: expect.any(String),
+        decisionScore: expect.any(Number),
+      });
+    });
+
+    it('should not generate effects when no match found', () => {
+      const state: IvrState = { 
+        type: 'Deciding', 
+        promptText: 'Welcome to our company' 
+      };
+      
+      const result = reduce(state, { kind: 'timeout' });
+      
+      expect(result.state.type).toBe('ListeningPrompt');
+      expect(result.effects).toHaveLength(0);
+    });
+  });
+
+  describe('getInitialState', () => {
+    it('should return Idle state', () => {
+      const state = getInitialState();
+      expect(state.type).toBe('Idle');
+    });
+  });
+});
+```
+
+
+## File: ./src/app.service.ts
+
+```
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
@@ -14818,9 +16345,10 @@ export class AppService {
 
 ```
 
-## ./src/app.controller.spec.ts
 
-```javascript
+## File: ./src/app.controller.spec.ts
+
+```
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -14846,9 +16374,10 @@ describe('AppController', () => {
 
 ```
 
-## ./test/db-utils.ts
 
-```javascript
+## File: ./test/db-utils.ts
+
+```
 import { PrismaClient } from '@prisma/client';
 export const prisma = new PrismaClient();
 
@@ -14866,9 +16395,10 @@ afterAll(async () => {
 
 ```
 
-## ./test/globalTeardown.ts
 
-```javascript
+## File: ./test/globalTeardown.ts
+
+```
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -14886,9 +16416,10 @@ export default async () => {
 
 ```
 
-## ./test/calls.e2e-spec.ts
 
-```javascript
+## File: ./test/calls.e2e-spec.ts
+
+```
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as request from 'supertest';
@@ -15011,9 +16542,10 @@ describe('Calls Endpoints (e2e)', () => {
 
 ```
 
-## ./test/globalSetup.ts
 
-```javascript
+## File: ./test/globalSetup.ts
+
+```
 import { config as dotenvConfig } from 'dotenv';
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -15037,9 +16569,10 @@ export default async () => {
 
 ```
 
-## ./test/jest-e2e.json
 
-```json
+## File: ./test/jest-e2e.json
+
+```
 {
   "moduleFileExtensions": [
     "js",
@@ -15066,9 +16599,10 @@ export default async () => {
 }
 ```
 
-## ./test/app.e2e-spec.ts
 
-```javascript
+## File: ./test/app.e2e-spec.ts
+
+```
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as request from 'supertest';
@@ -15102,9 +16636,10 @@ describe('AppController (e2e)', () => {
 
 ```
 
-## ./test/jest.setup.ts
 
-```javascript
+## File: ./test/jest.setup.ts
+
+```
 import { PrismaClient } from '@prisma/client';
 
 afterAll(async () => {
@@ -15120,9 +16655,10 @@ afterAll(async () => {
 
 ```
 
-## ./test/voice.e2e-spec.ts
 
-```javascript
+## File: ./test/voice.e2e-spec.ts
+
+```
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -15201,9 +16737,10 @@ describe('Voice Endpoints (e2e)', () => {
 
 ```
 
-## ./nest-cli.json
 
-```json
+## File: ./nest-cli.json
+
+```
 {
   "$schema": "https://json.schemastore.org/nest-cli",
   "collection": "@nestjs/schematics",
@@ -15215,9 +16752,10 @@ describe('Voice Endpoints (e2e)', () => {
 
 ```
 
-## ./tsconfig.json
 
-```json
+## File: ./tsconfig.json
+
+```
 {
   "compilerOptions": {
     "module": "commonjs",
@@ -15242,9 +16780,10 @@ describe('Voice Endpoints (e2e)', () => {
 
 ```
 
-## ./package.json
 
-```json
+## File: ./package.json
+
+```
 {
   "name": "backend",
   "version": "0.0.1",
@@ -15333,67 +16872,10 @@ describe('Voice Endpoints (e2e)', () => {
 
 ```
 
-## ./project_structure.txt
 
-```plain
-.
-├── README.md
-├── eslint.config.mjs
-├── nest-cli.json
-├── package-lock.json
-├── package.json
-├── prisma
-│   └── schema.prisma
-├── project_structure.txt
-├── src
-│   ├── app.controller.spec.ts
-│   ├── app.controller.ts
-│   ├── app.module.ts
-│   ├── app.service.ts
-│   ├── common
-│   │   └── interfaces
-│   │       └── index.ts
-│   ├── conv-engine
-│   │   └── index.ts
-│   ├── main.ts
-│   ├── scripts
-│   │   ├── seed.ts
-│   │   └── tunnel.sh
-│   └── voice
-│       ├── audio-utils.spec.ts
-│       ├── audio-utils.ts
-│       ├── cold-start.service.ts
-│       ├── interfaces
-│       │   └── twilio.interfaces.ts
-│       ├── realtime-client.service.ts
-│       ├── redis.service.ts
-│       ├── tts-player.service.ts
-│       ├── vad.service.ts
-│       ├── voice.controller.spec.ts
-│       ├── voice.controller.ts
-│       ├── voice.gateway.ts
-│       ├── voice.module.ts
-│       ├── voice.service.spec.ts
-│       └── voice.service.ts
-├── test
-│   ├── app.e2e-spec.ts
-│   ├── calls.e2e-spec.ts
-│   ├── db-utils.ts
-│   ├── globalSetup.ts
-│   ├── globalTeardown.ts
-│   ├── jest-e2e.json
-│   ├── jest.setup.ts
-│   └── voice.e2e-spec.ts
-├── tsconfig.build.json
-└── tsconfig.json
-
-10 directories, 40 files
+## File: ./.env.development.test
 
 ```
-
-## ./.env.development.test
-
-```plain
 PORT=3000
 PUBLIC_URL="http://localhost:3000"
 HOST="localhost:3000"

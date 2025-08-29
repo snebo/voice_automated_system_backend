@@ -33,7 +33,7 @@ export class VadService {
     startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
     endThreshold: 0.018, // Lower threshold to avoid cutting off speech
     minSpeechMs: 200, // Increased minimum speech duration
-    endSilenceMs: 500, // INCREASED: 500ms trailing silence to avoid cutting off words
+    endSilenceMs: 800, // INCREASED: 800ms trailing silence for better barge-in timing
     smoothingFactor: 0.4, // More smoothing to reduce noise triggers
   };
 
@@ -170,7 +170,14 @@ export class VadService {
       }),
     );
 
-    // Removed verbose commit logging
+    // Check if we're in IVR mode
+    const ivrMode = await this.redis.get(`call:${session.callSid}:ivr:mode`);
+    if (ivrMode === 'on') {
+      this.logger.debug('IVR mode active; skipping LLM response request.');
+      // Still commit the segment to clear the audio buffer, but don't request response
+      await this.realtimeClient.commitSegment(session.streamSid);
+      return;
+    }
 
     // Add small delay to ensure all buffered audio is sent to OpenAI
     // At 100ms chunk size, max 1 chunk might still be buffering
