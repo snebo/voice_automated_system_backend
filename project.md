@@ -4,6 +4,7 @@
 ├── nest-cli.json
 ├── package-lock.json
 ├── package.json
+├── postman-collection.json
 ├── prisma
 │   └── schema.prisma
 ├── project.md
@@ -14,9 +15,9 @@
 │   ├── app.service.ts
 │   ├── common
 │   │   └── interfaces
-│   │       └── index.ts
+│   │   └── index.ts
 │   ├── conv-engine
-│   │   ├── __tests__
+│   │   ├── **tests**
 │   │   │   ├── ivr-matcher.spec.ts
 │   │   │   └── ivr.spec.ts
 │   │   ├── index.ts
@@ -28,26 +29,29 @@
 │   │   ├── seed.ts
 │   │   └── tunnel.sh
 │   └── voice
-│       ├── audio-utils.spec.ts
-│       ├── audio-utils.ts
-│       ├── cold-start.service.ts
-│       ├── interfaces
-│       │   └── twilio.interfaces.ts
-│       ├── realtime-client.service.ts
-│       ├── redis.service.ts
-│       ├── services
-│       │   ├── ivr-logger.service.ts
-│       │   ├── ivr-orchestrator.service.ts
-│       │   ├── text-to-speech.service.ts
-│       │   └── twilio.service.ts
-│       ├── tts-player.service.ts
-│       ├── vad.service.ts
-│       ├── voice.controller.spec.ts
-│       ├── voice.controller.ts
-│       ├── voice.gateway.ts
-│       ├── voice.module.ts
-│       ├── voice.service.spec.ts
-│       └── voice.service.ts
+│   ├── audio-utils.spec.ts
+│   ├── audio-utils.ts
+│   ├── cold-start.service.ts
+│   ├── interfaces
+│   │   └── twilio.interfaces.ts
+│   ├── realtime-client.service.ts
+│   ├── redis.service.ts
+│   ├── services
+│   │   ├── call-status.service.ts
+│   │   ├── contact-extraction.service.ts
+│   │   ├── ivr-logger.service.ts
+│   │   ├── ivr-orchestrator.service.ts
+│   │   ├── text-to-speech.service.ts
+│   │   ├── transcript.service.ts
+│   │   └── twilio.service.ts
+│   ├── tts-player.service.ts
+│   ├── vad.service.ts
+│   ├── voice.controller.spec.ts
+│   ├── voice.controller.ts
+│   ├── voice.gateway.ts
+│   ├── voice.module.ts
+│   ├── voice.service.spec.ts
+│   └── voice.service.ts
 ├── test
 │   ├── app.e2e-spec.ts
 │   ├── calls.e2e-spec.ts
@@ -60,8 +64,7 @@
 ├── tsconfig.build.json
 └── tsconfig.json
 
-13 directories, 48 files
-
+13 directories, 52 files
 
 ## File: ./tsconfig.build.json
 
@@ -73,6 +76,643 @@
 
 ```
 
+## File: ./.claude/settings.local.json
+
+```
+{
+  "permissions": {
+    "allow": [
+      "Read(/home/snebo/repo/voice_service/frontend/src/app/**)",
+      "Read(/home/snebo/repo/voice_service/frontend/src/**)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
+```
+
+## File: ./.env
+
+```
+PORT=3000
+HOST=brave-marmot-mistakenly.ngrok-free.app
+
+PUBLIC_URL=https://brave-marmot-mistakenly.ngrok-free.app
+
+DATABASE_URL="postgresql://user:userPassword@localhost:5432/voice_gateway?schema=public"
+
+TWILIO_ACCOUNT_SID=ACf0cb060d271f90b8bc0f1315da9a57c0
+TWILIO_AUTH_TOKEN="2e90a05d2d0ecaff05dcf95a73d8b302"
+TWILIO_PHONE_NUMBER="+13462911536"
+
+OPENAI_API_KEY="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"
+OPENAI_REALTIME_MODEL=gpt-4o-realtime-preview-2024-12-17
+REDIS_URL=redis://localhost:6379
+
+# Logging level: error, warn, info, debug, verbose
+LOG_LEVEL=info
+```
+
+## File: ./postman-collection.json
+
+```
+{
+  "info": {
+    "name": "Voice Service Backend API",
+    "description": "Complete API collection for the Voice Service Backend with IVR capabilities",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "callSid",
+      "value": "",
+      "type": "string",
+      "description": "Store the Twilio Call SID from responses"
+    },
+    {
+      "key": "callId",
+      "value": "",
+      "type": "string",
+      "description": "Store the internal Call ID from responses"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Status",
+      "item": [
+        {
+          "name": "Root Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": ["{{baseUrl}}"],
+              "path": [""]
+            },
+            "description": "Basic root endpoint that returns a hello message"
+          }
+        },
+        {
+          "name": "Service Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/healthz",
+              "host": ["{{baseUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Returns service health status with timestamp"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call Management",
+      "item": [
+        {
+          "name": "Start Outbound Call - Basic",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates a basic outbound call without hospital or IVR goal"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "    if (response.callId) {",
+                  "        pm.collectionVariables.set('callId', response.callId);",
+                  "        console.log('Call ID stored:', response.callId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start Outbound Call - With Hospital",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"St. Mary's Hospital\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates outbound call with hospital name for personalized greeting"
+          }
+        },
+        {
+          "name": "Start Outbound Call - With IVR Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"General Hospital\",\n  \"ivrGoal\": {\n    \"target\": \"billing\",\n    \"synonyms\": [\"accounts\", \"payment\", \"invoice\"]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates outbound call with IVR goal for targeted navigation. The goal affects both the AI's session instructions (making it focus on reaching that specific department) AND helps the IVR system prioritize menu options when multiple matches are found."
+          }
+        },
+        {
+          "name": "Start Call - Simple String Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"Regional Medical Center\",\n  \"ivrGoal\": \"head of recruiting\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with simple string goal. Stephanie will focus on reaching the 'head of recruiting' specifically."
+          }
+        },
+        {
+          "name": "Start Call - Medical Doctor Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"City Hospital\",\n  \"ivrGoal\": \"medical doctor\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with goal to reach a medical doctor. Simple string format automatically handled."
+          }
+        },
+        {
+          "name": "Start Call - Complex Object Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"Regional Medical Center\",\n  \"ivrGoal\": {\n    \"target\": \"operator\",\n    \"synonyms\": [\"agent\", \"representative\", \"human\", \"person\"]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with complex goal object including synonyms. This format provides more control for IVR navigation and allows multiple ways to express the same goal."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Twilio Webhooks",
+      "item": [
+        {
+          "name": "Voice Answer Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "CA1234567890abcdef1234567890abcdef",
+                  "description": "Twilio Call SID"
+                },
+                {
+                  "key": "AccountSid",
+                  "value": "AC1234567890abcdef1234567890abcdef",
+                  "description": "Twilio Account SID"
+                },
+                {
+                  "key": "From",
+                  "value": "+1234567890",
+                  "description": "Caller phone number"
+                },
+                {
+                  "key": "To",
+                  "value": "+0987654321",
+                  "description": "Called phone number"
+                },
+                {
+                  "key": "CallStatus",
+                  "value": "in-progress",
+                  "description": "Call status"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/voice/answer",
+              "host": ["{{baseUrl}}"],
+              "path": ["voice", "answer"]
+            },
+            "description": "Twilio webhook endpoint called when call is answered. Returns TwiML to connect to WebSocket stream."
+          }
+        }
+      ]
+    },
+    {
+      "name": "IVR Testing",
+      "item": [
+        {
+          "name": "Simulate ASR Transcript - Final",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"text\": \"I need to speak to billing please\",\n  \"type\": \"final\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-transcript"]
+            },
+            "description": "Simulate a final ASR transcript for testing IVR responses"
+          }
+        },
+        {
+          "name": "Simulate ASR Transcript - Partial",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"text\": \"I need to speak\",\n  \"type\": \"partial\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-transcript"]
+            },
+            "description": "Simulate a partial ASR transcript for testing IVR state transitions"
+          }
+        },
+        {
+          "name": "Simulate DTMF Input",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"digit\": \"1\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-dtmf",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-dtmf"]
+            },
+            "description": "Simulate DTMF digit input for testing IVR navigation"
+          }
+        },
+        {
+          "name": "Get IVR Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/status/CA1234567890abcdef1234567890abcdef",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "status", "CA1234567890abcdef1234567890abcdef"]
+            },
+            "description": "Get the current IVR status and history for a specific call"
+          }
+        },
+        {
+          "name": "Test Common IVR Prompts",
+          "item": [
+            {
+              "name": "Test 'Billing Department'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"I'd like to speak with the billing department\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            },
+            {
+              "name": "Test 'Technical Support'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"I need technical support\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            },
+            {
+              "name": "Test 'Operator'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"Can I speak to a real person please\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Environment Setup",
+      "item": [
+        {
+          "name": "Set Test Call SID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('callSid', 'CA' + Math.random().toString(36).substring(2, 34));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/healthz",
+              "host": ["{{baseUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Run this to generate a test Call SID for testing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call Status Management",
+      "item": [
+        {
+          "name": "Get Call Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls/{{callId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "{{callId}}", "status"]
+            },
+            "description": "Get current status of a specific call by call ID"
+          }
+        },
+        {
+          "name": "Get Call Status History",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls/{{callId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "{{callId}}", "history"]
+            },
+            "description": "Get complete status history and details for a specific call"
+          }
+        },
+        {
+          "name": "List All Calls",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?limit=20&offset=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Number of calls to return (default: 50)"
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "description": "Number of calls to skip (default: 0)"
+                }
+              ]
+            },
+            "description": "List all calls with pagination"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - QUEUED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=QUEUED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "QUEUED",
+                  "description": "Filter by status: QUEUED, IN_PROGRESS, HOLD, COMPLETED, FAILED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by QUEUED status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - IN_PROGRESS",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=IN_PROGRESS&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "IN_PROGRESS"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by IN_PROGRESS status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - COMPLETED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=COMPLETED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "COMPLETED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by COMPLETED status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - FAILED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=FAILED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "FAILED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by FAILED status"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
 
 ## File: ./package-lock.json
 
@@ -95,6 +735,8 @@
         "@nestjs/platform-ws": "^11.1.6",
         "@nestjs/websockets": "^11.1.6",
         "@prisma/client": "^6.14.0",
+        "@types/fluent-ffmpeg": "^2.1.27",
+        "fluent-ffmpeg": "^2.1.3",
         "ioredis": "^5.7.0",
         "openai": "^5.16.0",
         "reflect-metadata": "^0.2.2",
@@ -3449,6 +4091,15 @@
         "@types/send": "*"
       }
     },
+    "node_modules/@types/fluent-ffmpeg": {
+      "version": "2.1.27",
+      "resolved": "https://registry.npmjs.org/@types/fluent-ffmpeg/-/fluent-ffmpeg-2.1.27.tgz",
+      "integrity": "sha512-QiDWjihpUhriISNoBi2hJBRUUmoj/BMTYcfz+F+ZM9hHWBYABFAE6hjP/TbCZC0GWwlpa3FzvHH9RzFeRusZ7A==",
+      "license": "MIT",
+      "dependencies": {
+        "@types/node": "*"
+      }
+    },
     "node_modules/@types/graceful-fs": {
       "version": "4.1.9",
       "resolved": "https://registry.npmjs.org/@types/graceful-fs/-/graceful-fs-4.1.9.tgz",
@@ -3546,7 +4197,6 @@
       "version": "22.18.0",
       "resolved": "https://registry.npmjs.org/@types/node/-/node-22.18.0.tgz",
       "integrity": "sha512-m5ObIqwsUp6BZzyiy4RdZpzWGub9bqLJMvZDD0QMXhxjqMHMENlj+SqF5QxoUwaQNFe+8kz8XM8ZQhqkQPTgMQ==",
-      "dev": true,
       "license": "MIT",
       "dependencies": {
         "undici-types": "~6.21.0"
@@ -4640,6 +5290,11 @@
       "integrity": "sha512-BSHWgDSAiKs50o2Re8ppvp3seVHXSRM44cdSsT9FfNEUUZLOGWVCsiWaRPWM1Znn+mqZ1OfVZ3z3DWEzSp7hRA==",
       "dev": true,
       "license": "MIT"
+    },
+    "node_modules/async": {
+      "version": "0.2.10",
+      "resolved": "https://registry.npmjs.org/async/-/async-0.2.10.tgz",
+      "integrity": "sha512-eAkdoKxU6/LkKDBzLpT+t6Ff5EtfSF4wx1WfJiPEEV7WNLnDaRXk0oVysiEPm262roaachGexwUv94WhSgN5TQ=="
     },
     "node_modules/asynckit": {
       "version": "0.4.0",
@@ -6699,6 +7354,32 @@
       "dev": true,
       "license": "ISC"
     },
+    "node_modules/fluent-ffmpeg": {
+      "version": "2.1.3",
+      "resolved": "https://registry.npmjs.org/fluent-ffmpeg/-/fluent-ffmpeg-2.1.3.tgz",
+      "integrity": "sha512-Be3narBNt2s6bsaqP6Jzq91heDgOEaDCJAXcE3qcma/EJBSy5FB4cvO31XBInuAuKBx8Kptf8dkhjK0IOru39Q==",
+      "deprecated": "Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.",
+      "license": "MIT",
+      "dependencies": {
+        "async": "^0.2.9",
+        "which": "^1.1.1"
+      },
+      "engines": {
+        "node": ">=18"
+      }
+    },
+    "node_modules/fluent-ffmpeg/node_modules/which": {
+      "version": "1.3.1",
+      "resolved": "https://registry.npmjs.org/which/-/which-1.3.1.tgz",
+      "integrity": "sha512-HxJdYWq1MTIQbJ3nw0cqssHoTNU267KlrDuGZ1WYlxDStUtKUhOaJmh112/TZmHxxUfuJqPXSOm7tDyas0OSIQ==",
+      "license": "ISC",
+      "dependencies": {
+        "isexe": "^2.0.0"
+      },
+      "bin": {
+        "which": "bin/which"
+      }
+    },
     "node_modules/follow-redirects": {
       "version": "1.15.11",
       "resolved": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.15.11.tgz",
@@ -7554,7 +8235,6 @@
       "version": "2.0.0",
       "resolved": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
       "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
-      "dev": true,
       "license": "ISC"
     },
     "node_modules/istanbul-lib-coverage": {
@@ -11409,7 +12089,6 @@
       "version": "6.21.0",
       "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-6.21.0.tgz",
       "integrity": "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==",
-      "dev": true,
       "license": "MIT"
     },
     "node_modules/universalify": {
@@ -12037,7 +12716,6 @@
 
 ```
 
-
 ## File: ./.env.development.local
 
 ```
@@ -12055,8 +12733,10 @@ TWILIO_PHONE_NUMBER="+13462911536"
 OPENAI_API_KEY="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"
 OPENAI_REALTIME_MODEL=gpt-4o-realtime-preview-2024-12-17
 REDIS_URL=redis://localhost:6379
-```
 
+# Logging level: error, warn, info, debug, verbose
+LOG_LEVEL=info
+```
 
 ## File: ./src/common/interfaces/index.ts
 
@@ -12071,7 +12751,6 @@ export interface VoiceData {
 }
 
 ```
-
 
 ## File: ./src/app.controller.ts
 
@@ -12090,7 +12769,6 @@ export class AppController {
 }
 
 ```
-
 
 ## File: ./src/app.module.ts
 
@@ -12116,7 +12794,6 @@ export class AppModule {}
 
 ```
 
-
 ## File: ./src/voice/voice.module.ts
 
 ```
@@ -12134,6 +12811,9 @@ import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { IvrLoggerService } from './services/ivr-logger.service';
 import { TwilioService } from './services/twilio.service';
 import { TextToSpeechService } from './services/text-to-speech.service';
+import { CallStatusService } from './services/call-status.service';
+import { TranscriptService } from './services/transcript.service';
+import { ContactExtractionService } from './services/contact-extraction.service';
 
 @Module({
   imports: [ConfigModule],
@@ -12150,6 +12830,9 @@ import { TextToSpeechService } from './services/text-to-speech.service';
     IvrLoggerService,
     TwilioService,
     TextToSpeechService,
+    CallStatusService,
+    TranscriptService,
+    ContactExtractionService,
   ],
   exports: [
     ColdStartService,
@@ -12161,12 +12844,14 @@ import { TextToSpeechService } from './services/text-to-speech.service';
     IvrLoggerService,
     TwilioService,
     TextToSpeechService,
+    CallStatusService,
+    TranscriptService,
+    ContactExtractionService,
   ],
 })
 export class VoiceModule {}
 
 ```
-
 
 ## File: ./src/voice/redis.service.ts
 
@@ -12346,7 +13031,6 @@ export class RedisService implements OnModuleDestroy {
 
 ```
 
-
 ## File: ./src/voice/audio-utils.ts
 
 ```
@@ -12525,7 +13209,6 @@ export function generateSilencePCM16(
 
 ```
 
-
 ## File: ./src/voice/voice.gateway.ts
 
 ```
@@ -12551,6 +13234,8 @@ import { VadService } from './vad.service';
 import { VoiceService } from './voice.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { ColdStartService } from './cold-start.service';
+import { CallStatusService } from './services/call-status.service';
+import { ContactExtractionService } from './services/contact-extraction.service';
 
 // creating a websock for twilio to stream audio to
 @WebSocketGateway({
@@ -12582,27 +13267,26 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @Inject(VoiceService) private readonly voiceService: VoiceService,
     @Inject(IvrOrchestratorService) private readonly ivrOrchestrator: IvrOrchestratorService,
     @Inject(ColdStartService) private readonly coldStartService: ColdStartService,
+    @Inject(CallStatusService) private readonly callStatusService: CallStatusService,
+    @Inject(ContactExtractionService) private readonly contactExtractionService: ContactExtractionService,
   ) {}
 
   // when a client connects to the websocket
   handleConnection(client: any) {
-    const mediaStreamConnectedAt = new Date().toISOString();
-    this.logger.log(`Media stream connected at: ${mediaStreamConnectedAt}`);
-
     const id = Date.now().toString();
     this.clientMetadata.set(client, { id });
-    this.logger.log(`Client connected: ${id}`);
-    
+    this.logger.log(`Media stream connected: ${id}`);
+
     // Handle raw WebSocket messages from Twilio
     client.on('message', async (data: Buffer) => {
       try {
         const message = JSON.parse(data.toString());
-        
+
         // Only log non-media events to reduce noise
         if (message.event !== 'media') {
           this.logger.debug(`Raw message type: ${message.event}`);
         }
-        
+
         switch (message.event) {
           case 'start':
             await this.handleStartEvent(message, client);
@@ -12630,7 +13314,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleDisconnect(client: WebSocket) {
     const meta = this.clientMetadata.get(client); // get client metadata
-    this.logger.log(`Client disconnected: ${meta?.id}`);
+    this.logger.debug(`Client disconnected: ${meta?.id}`);
 
     // Cleanup on disconnect
     if (meta?.callSid && meta?.streamSid) {
@@ -12642,7 +13326,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleDtmfEvent(data: any, client: WebSocket) {
     const meta = this.clientMetadata.get(client);
-    
+
     if (!meta?.callSid) {
       this.logger.warn('Received DTMF event without call context');
       return;
@@ -12655,7 +13339,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     this.logger.log(`DTMF received: ${digit} for call ${meta.callSid}`);
-    
+
     // Get call ID from database
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
@@ -12670,7 +13354,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleMarkEvent(data: any, client: WebSocket) {
     const meta = this.clientMetadata.get(client);
-    
+
     if (!meta?.callSid) {
       return;
     }
@@ -12708,7 +13392,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.logger.warn(`Invalid base64 payload for stream ${meta.streamSid}`);
         return;
       }
-      
+
       // Send raw μ-law directly to OpenAI (g711_ulaw format)
       const muLawBuffer = Buffer.from(payload, 'base64');
 
@@ -12719,7 +13403,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Push raw μ-law audio to OpenAI Realtime Client
       await this.realtimeClient.appendAudio(meta.streamSid, muLawBuffer);
-      
+
       // For VAD, we still need PCM16 for energy calculation
       const pcm16_8k = base64MuLawToPCM16(payload);
       await this.vad.processAudio(meta.streamSid, pcm16_8k);
@@ -12738,16 +13422,16 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // Remove @SubscribeMessage decorator - we're handling raw messages
   async handleStartEvent(data: any, client: WebSocket) {
     const meta = this.clientMetadata.get(client);
-    
+
     // Log the actual data structure from Twilio
     this.logger.log(`Start event received:`);
     this.logger.log(JSON.stringify(data, null, 2));
-    
+
     // Twilio sends the start event with this structure
     const streamSid = data.streamSid;
     const start = data.start;
     const callSid = start?.callSid;
-    
+
     if (!streamSid || !callSid) {
       this.logger.error(`Missing required fields - streamSid: ${streamSid}, callSid: ${callSid}`);
       return;
@@ -12788,9 +13472,15 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Get hospital name from call record
       const hospital = await this.voiceService.getHospitalFromCall(callSid);
-      
+
+      // Get IVR goal if set
+      const goalJson = await this.redis.get(`call:${callSid}:ivr:goal`);
+      const goal = goalJson ? JSON.parse(goalJson) : undefined;
+
       // Check if this is a stream restart (for IVR)
       const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
+      const previousStreamSid = await this.redis.get(`call:${callSid}:previousStreamSid`);
+
       if (expectingRestart === '1') {
         // Get call ID from database
         const prisma = this.coldStartService.getPrismaClient();
@@ -12798,19 +13488,44 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
           where: { twilioCallSid: callSid },
           select: { id: true },
         });
-        
+
         if (call) {
           await this.ivrOrchestrator.handleStreamRestart(callSid, call.id, streamSid);
         }
+
+        // Clean up any orphaned TTS loops for this call before starting new one
+        this.ttsPlayer.stopLoopsForCall(callSid);
+
+        // Switch the existing OpenAI session to the new stream
+        if (previousStreamSid) {
+          await this.realtimeClient.switchStream(callSid, previousStreamSid, streamSid);
+        }
+      } else {
+        // Start new OpenAI Realtime session with hospital context and goal (first connection)
+        await this.realtimeClient.start(callSid, streamSid, hospital, goal);
+
+        // Update call status to IN_PROGRESS when stream starts
+        const prisma = this.coldStartService.getPrismaClient();
+        const call = await prisma.call.findUnique({
+          where: { twilioCallSid: callSid },
+          select: { id: true },
+        });
+
+        if (call) {
+          await this.callStatusService.markInProgress(
+            call.id,
+            'WebSocket stream started'
+          );
+        }
       }
-      
-      // Start OpenAI Realtime session with hospital context
-      await this.realtimeClient.start(callSid, streamSid, hospital);
-      
+
+      // Store current stream as previous for next restart
+      await this.redis.set(`call:${callSid}:previousStreamSid`, streamSid, 7200);
+
       // Start VAD session
       await this.vad.startSession(callSid, streamSid);
 
-      // Spawn TTS player loop
+      // Spawn TTS player loop (new WebSocket connection requires new loop)
       this.ttsPlayer.playLoop(callSid, streamSid, client).catch((err) => {
         this.logger.error(`TTS Player loop error: ${err.message}`);
       });
@@ -12831,7 +13546,11 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const expectingRestart = await this.redis.get(`call:${meta.callSid}:ivr:expectingRestart`);
       if (expectingRestart === '1') {
         this.logger.log(`Expected stream stop for IVR digits send on call ${meta.callSid}`);
-        // Don't cleanup, just wait for restart
+        // Don't cleanup OpenAI session, just stop VAD and TTS for this stream
+        if (meta.streamSid) {
+          this.vad.stopSession(meta.streamSid);
+          this.ttsPlayer.stopLoop(meta.streamSid);
+        }
         return;
       }
     }
@@ -12843,18 +13562,55 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private async cleanupCall(callSid: string, streamSid: string) {
     try {
-      // Close OpenAI Realtime session
+      // Get call information to determine completion status
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findUnique({
+        where: { twilioCallSid: callSid },
+        select: {
+          id: true,
+          status: true,
+          goal: true,
+          createdAt: true,
+        },
+      });
+
+      // Close OpenAI Realtime session (only on final disconnect)
       await this.realtimeClient.close(streamSid);
-      
+
       // Stop VAD session
       this.vad.stopSession(streamSid);
-      
+
       // Stop TTS player
       this.ttsPlayer.stopLoop(streamSid);
 
       // Clean up IVR
       await this.ivrOrchestrator.cleanup(callSid);
-      
+
+      // Determine if call completed successfully or failed
+      if (call && call.status !== 'COMPLETED' && call.status !== 'FAILED') {
+        // Basic goal evaluation - in future this could be more sophisticated
+        const callDurationMs = Date.now() - call.createdAt.getTime();
+        const callDurationSeconds = callDurationMs / 1000;
+
+        // Simple heuristics for completion vs failure
+        const isLikelySuccessful = callDurationSeconds > 30; // Calls longer than 30s are likely successful
+
+        if (isLikelySuccessful) {
+          await this.callStatusService.markCompleted(
+            call.id,
+            `Stream ended after ${Math.round(callDurationSeconds)}s`
+          );
+
+          // Extract and save contact information for successful calls
+          this.extractContactsAsync(call.id, callSid);
+        } else {
+          await this.callStatusService.markFailed(
+            call.id,
+            `Short call duration (${Math.round(callDurationSeconds)}s) - likely failed connection`
+          );
+        }
+      }
+
       // Clean up Redis keys
       const keysToDelete = [
         `call:${callSid}:streamSid`,
@@ -12868,15 +13624,718 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
         await this.redis.del(key);
       }
 
-      this.logger.log(`Cleaned up call ${callSid}`);
+      this.logger.debug(`Cleaned up call ${callSid}`);
     } catch (error) {
       this.logger.error('Error during cleanup:', error);
     }
+  }
+
+  /**
+   * Extract contacts asynchronously after successful call completion
+   */
+  private extractContactsAsync(callId: string, callSid: string): void {
+    // Run contact extraction in background without blocking cleanup
+    this.contactExtractionService.processCallForContacts(callId)
+      .then((result) => {
+        this.logger.log(
+          `Contact extraction completed for call ${callId}: ${result.contacts.length} contacts found`
+        );
+        if (result.contacts.length > 0) {
+          this.logger.log(
+            `Extracted contacts: ${result.contacts.map(c => c.name || 'Unnamed').join(', ')}`
+          );
+        }
+      })
+      .catch((error) => {
+        this.logger.error(`Contact extraction failed for call ${callId}:`, error);
+      });
   }
 }
 
 ```
 
+## File: ./src/voice/services/contact-extraction.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { TranscriptService } from './transcript.service';
+import { ColdStartService } from '../cold-start.service';
+
+interface ExtractedContact {
+  name?: string;
+  title?: string;
+  department?: string;
+  email?: string;
+  phone?: string;
+  extension?: string;
+  notes?: string;
+}
+
+interface ContactExtractionResult {
+  contacts: ExtractedContact[];
+  extractionSuccess: boolean;
+  extractionError?: string;
+  rawResponse?: string;
+}
+
+@Injectable()
+export class ContactExtractionService {
+  private readonly logger = new Logger(ContactExtractionService.name);
+  private readonly openaiApiKey: string;
+  private readonly openaiApiUrl = 'https://api.openai.com/v1/chat/completions';
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly transcriptService: TranscriptService,
+    private readonly coldStartService: ColdStartService,
+  ) {
+    this.openaiApiKey = this.configService.get<string>('OPENAI_API_KEY') || '';
+    if (!this.openaiApiKey) {
+      this.logger.error('OPENAI_API_KEY not found in environment variables');
+    }
+  }
+
+  /**
+   * Extract contact information from a completed call's transcript
+   */
+  async extractContactsFromCall(callId: string): Promise<ContactExtractionResult> {
+    try {
+      // Get the full call transcript
+      const transcriptData = await this.transcriptService.getCallTranscript(callId);
+
+      if (transcriptData.transcriptTurns.length === 0) {
+        return {
+          contacts: [],
+          extractionSuccess: false,
+          extractionError: 'No transcript turns found for call',
+        };
+      }
+
+      // Format transcript for AI processing
+      const formattedTranscript = this.formatTranscriptForExtraction(transcriptData.transcriptTurns);
+
+      // Call OpenAI to extract contacts
+      const extractionResult = await this.callOpenAIForExtraction(formattedTranscript);
+
+      this.logger.log(`Extracted ${extractionResult.contacts.length} contacts for call ${callId}`);
+
+      return extractionResult;
+    } catch (error) {
+      this.logger.error(`Failed to extract contacts for call ${callId}:`, error);
+      return {
+        contacts: [],
+        extractionSuccess: false,
+        extractionError: error.message,
+      };
+    }
+  }
+
+  /**
+   * Save extracted contacts to the call record
+   */
+  async saveContactsToCall(callId: string, extractionResult: ContactExtractionResult): Promise<void> {
+    try {
+      const prisma = this.coldStartService.getPrismaClient();
+
+      const contactsData = {
+        extractedAt: new Date().toISOString(),
+        extractionSuccess: extractionResult.extractionSuccess,
+        contacts: extractionResult.contacts.map(contact => ({
+          name: contact.name || null,
+          title: contact.title || null,
+          department: contact.department || null,
+          email: contact.email || null,
+          phone: contact.phone || null,
+          extension: contact.extension || null,
+          notes: contact.notes || null,
+        })),
+        extractionError: extractionResult.extractionError || null,
+        totalContacts: extractionResult.contacts.length,
+      };
+
+      await prisma.call.update({
+        where: { id: callId },
+        data: {
+          contacts: contactsData as any,
+        },
+      });
+
+      this.logger.log(`Saved ${extractionResult.contacts.length} contacts for call ${callId}`);
+    } catch (error) {
+      this.logger.error(`Failed to save contacts for call ${callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Process call for contact extraction and save results
+   */
+  async processCallForContacts(callId: string): Promise<ContactExtractionResult> {
+    const extractionResult = await this.extractContactsFromCall(callId);
+    await this.saveContactsToCall(callId, extractionResult);
+    return extractionResult;
+  }
+
+  /**
+   * Format transcript turns into readable text for AI processing
+   */
+  private formatTranscriptForExtraction(transcriptTurns: any[]): string {
+    return transcriptTurns
+      .map(turn => {
+        const role = this.getRoleLabel(turn.role);
+        return `[${role}]: ${turn.text}`;
+      })
+      .join('\n');
+  }
+
+  /**
+   * Get human-readable role label
+   */
+  private getRoleLabel(role: string): string {
+    switch (role) {
+      case 'HUMAN':
+        return 'HUMAN';
+      case 'ASSISTANT':
+        return 'AI';
+      case 'IVR':
+        return 'IVR';
+      case 'SYSTEM':
+        return 'SYSTEM';
+      default:
+        return 'UNKNOWN';
+    }
+  }
+
+  /**
+   * Call OpenAI GPT-3.5-turbo to extract contact information
+   */
+  private async callOpenAIForExtraction(transcript: string): Promise<ContactExtractionResult> {
+    const extractionPrompt = `You are a professional contact information extraction assistant. Analyze this phone call transcript and extract any contact information that was shared for potential follow-up or transfer purposes.
+
+TRANSCRIPT:
+${transcript}
+
+EXTRACTION TASK:
+Extract contact information for people who were mentioned as:
+- Contact persons for departments/services
+- People to be transferred to or follow up with
+- Names, titles, emails, extensions, phone numbers shared
+- Exclude casual mentions or names without contact context
+
+Return ONLY valid JSON in this exact format:
+{
+  "contacts": [
+    {
+      "name": "Full Name",
+      "title": "Job Title",
+      "department": "Department/Division",
+      "email": "email@domain.com",
+      "phone": "phone number",
+      "extension": "ext number",
+      "notes": "any additional context"
+    }
+  ]
+}
+
+Rules:
+- Only include contacts that have actionable information (name + at least one contact method)
+- Skip names mentioned casually without contact details
+- If no contacts found, return: {"contacts": []}
+- Include partial information if useful (name + department even without email/phone)
+- Extract exactly as mentioned, don't infer or add information`;
+
+    try {
+      const response = await fetch(this.openaiApiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.openaiApiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'gpt-3.5-turbo',
+          messages: [
+            {
+              role: 'user',
+              content: extractionPrompt,
+            }
+          ],
+          temperature: 0.1, // Low temperature for consistent extraction
+          max_tokens: 1000,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`OpenAI API error: ${response.status} ${response.statusText}`);
+      }
+
+      const apiResponse = await response.json();
+      const extractedContent = apiResponse.choices[0]?.message?.content;
+
+      if (!extractedContent) {
+        throw new Error('No content returned from OpenAI API');
+      }
+
+      // Parse the JSON response
+      let parsedResult;
+      try {
+        parsedResult = JSON.parse(extractedContent);
+      } catch (parseError) {
+        this.logger.warn(`Failed to parse OpenAI JSON response: ${extractedContent}`);
+        throw new Error(`Invalid JSON from OpenAI: ${parseError.message}`);
+      }
+
+      // Validate the response structure
+      if (!parsedResult.contacts || !Array.isArray(parsedResult.contacts)) {
+        throw new Error('OpenAI response missing contacts array');
+      }
+
+      return {
+        contacts: parsedResult.contacts,
+        extractionSuccess: true,
+        rawResponse: extractedContent,
+      };
+    } catch (error) {
+      this.logger.error('OpenAI contact extraction failed:', error);
+      return {
+        contacts: [],
+        extractionSuccess: false,
+        extractionError: error.message,
+        rawResponse: error.message,
+      };
+    }
+  }
+}
+```
+
+## File: ./src/voice/services/transcript.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import { SpeakerRole } from '@prisma/client';
+import { ColdStartService } from '../cold-start.service';
+import { RedisService } from '../redis.service';
+
+interface TranscriptTurnData {
+  callId: string;
+  role: SpeakerRole;
+  text: string;
+  startedAt?: Date;
+  endedAt?: Date;
+  meta?: any;
+}
+
+export interface TranscriptTurnWithIvr {
+  id: string;
+  callId: string;
+  seq: number;
+  role: SpeakerRole;
+  text: string;
+  startedAt: Date | null;
+  endedAt: Date | null;
+  meta: any;
+  createdAt: Date;
+}
+
+@Injectable()
+export class TranscriptService {
+  private readonly logger = new Logger(TranscriptService.name);
+
+  constructor(
+    private readonly coldStartService: ColdStartService,
+    private readonly redis: RedisService,
+  ) {}
+
+  /**
+   * Add a transcript turn with automatic sequence numbering
+   */
+  async addTranscriptTurn(turnData: TranscriptTurnData): Promise<number> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Get next sequence number from Redis
+      const seq = await this.getNextSequence(turnData.callId);
+
+      // Create transcript turn
+      const turn = await prisma.transcriptTurn.create({
+        data: {
+          callId: turnData.callId,
+          seq,
+          role: turnData.role,
+          text: turnData.text,
+          startedAt: turnData.startedAt,
+          endedAt: turnData.endedAt,
+          meta: turnData.meta || undefined,
+        },
+      });
+
+      this.logger.log(
+        `Added transcript turn ${seq} for call ${turnData.callId}: ${turnData.role} - "${turnData.text.substring(0, 100)}${turnData.text.length > 100 ? '...' : ''}"`,
+      );
+
+      return seq;
+    } catch (error) {
+      this.logger.error(`Failed to add transcript turn for call ${turnData.callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Add human transcript from ASR final
+   */
+  async addHumanTranscript(
+    callId: string,
+    text: string,
+    startedAt?: Date,
+    endedAt?: Date,
+  ): Promise<number> {
+    return this.addTranscriptTurn({
+      callId,
+      role: SpeakerRole.HUMAN,
+      text,
+      startedAt,
+      endedAt,
+    });
+  }
+
+  /**
+   * Add AI assistant transcript from response completion
+   */
+  async addAssistantTranscript(
+    callId: string,
+    text: string,
+    meta?: any,
+  ): Promise<number> {
+    return this.addTranscriptTurn({
+      callId,
+      role: SpeakerRole.ASSISTANT,
+      text,
+      meta,
+    });
+  }
+
+  /**
+   * Add IVR prompt transcript when detected/normalized
+   */
+  async addIvrTranscript(
+    callId: string,
+    text: string,
+    meta?: any,
+  ): Promise<number> {
+    return this.addTranscriptTurn({
+      callId,
+      role: SpeakerRole.IVR,
+      text,
+      meta,
+    });
+  }
+
+  /**
+   * Add system note/reason transcript
+   */
+  async addSystemTranscript(
+    callId: string,
+    text: string,
+    meta?: any,
+  ): Promise<number> {
+    return this.addTranscriptTurn({
+      callId,
+      role: SpeakerRole.SYSTEM,
+      text,
+      meta,
+    });
+  }
+
+  /**
+   * Get complete transcript for a call with IVR steps
+   */
+  async getCallTranscript(callId: string): Promise<{
+    transcriptTurns: TranscriptTurnWithIvr[];
+    ivrSteps: any[];
+    summary: {
+      totalTurns: number;
+      humanTurns: number;
+      assistantTurns: number;
+      ivrTurns: number;
+      systemTurns: number;
+    };
+  }> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Get call with transcript turns and IVR steps
+      const call = await prisma.call.findUnique({
+        where: { id: callId },
+        select: {
+          id: true,
+          transcriptTurns: {
+            orderBy: { seq: 'asc' },
+            select: {
+              id: true,
+              callId: true,
+              seq: true,
+              role: true,
+              text: true,
+              startedAt: true,
+              endedAt: true,
+              meta: true,
+              createdAt: true,
+            },
+          },
+          ivrSteps: {
+            orderBy: { seq: 'asc' },
+            select: {
+              id: true,
+              seq: true,
+              inputType: true,
+              inputValue: true,
+              promptText: true,
+              matchedRule: true,
+              decisionScore: true,
+              createdAt: true,
+            },
+          },
+        },
+      });
+
+      if (!call) {
+        throw new Error(`Call ${callId} not found`);
+      }
+
+      // Calculate summary statistics
+      const summary = {
+        totalTurns: call.transcriptTurns.length,
+        humanTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.HUMAN).length,
+        assistantTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.ASSISTANT).length,
+        ivrTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.IVR).length,
+        systemTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.SYSTEM).length,
+      };
+
+      return {
+        transcriptTurns: call.transcriptTurns,
+        ivrSteps: call.ivrSteps,
+        summary,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to get transcript for call ${callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get transcript turns by role
+   */
+  async getTranscriptByRole(
+    callId: string,
+    role: SpeakerRole,
+  ): Promise<TranscriptTurnWithIvr[]> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const turns = await prisma.transcriptTurn.findMany({
+        where: {
+          callId,
+          role,
+        },
+        orderBy: { seq: 'asc' },
+        select: {
+          id: true,
+          callId: true,
+          seq: true,
+          role: true,
+          text: true,
+          startedAt: true,
+          endedAt: true,
+          meta: true,
+          createdAt: true,
+        },
+      });
+
+      return turns;
+    } catch (error) {
+      this.logger.error(`Failed to get ${role} transcript for call ${callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Search transcripts by text content
+   */
+  async searchTranscripts(
+    callId: string,
+    searchText: string,
+    role?: SpeakerRole,
+  ): Promise<TranscriptTurnWithIvr[]> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const whereClause: any = {
+        callId,
+        text: {
+          contains: searchText,
+          mode: 'insensitive',
+        },
+      };
+
+      if (role) {
+        whereClause.role = role;
+      }
+
+      const turns = await prisma.transcriptTurn.findMany({
+        where: whereClause,
+        orderBy: { seq: 'asc' },
+        select: {
+          id: true,
+          callId: true,
+          seq: true,
+          role: true,
+          text: true,
+          startedAt: true,
+          endedAt: true,
+          meta: true,
+          createdAt: true,
+        },
+      });
+
+      return turns;
+    } catch (error) {
+      this.logger.error(`Failed to search transcripts for call ${callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get conversation flow as formatted text
+   */
+  async getFormattedTranscript(callId: string): Promise<string> {
+    const { transcriptTurns } = await this.getCallTranscript(callId);
+
+    const formatted = transcriptTurns
+      .map(turn => {
+        const timestamp = turn.createdAt.toISOString().slice(11, 19);
+        const roleLabel = this.getRoleLabel(turn.role);
+        return `[${timestamp}] ${roleLabel}: ${turn.text}`;
+      })
+      .join('\n');
+
+    return formatted;
+  }
+
+  /**
+   * Clean up old transcript data (optional retention policy)
+   */
+  async cleanupOldTranscripts(olderThanDays: number = 90): Promise<number> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const cutoffDate = new Date(Date.now() - (olderThanDays * 24 * 60 * 60 * 1000));
+
+      const result = await prisma.transcriptTurn.deleteMany({
+        where: {
+          createdAt: {
+            lt: cutoffDate,
+          },
+        },
+      });
+
+      this.logger.log(`Cleaned up ${result.count} transcript turns older than ${olderThanDays} days`);
+      return result.count;
+    } catch (error) {
+      this.logger.error('Failed to cleanup old transcripts:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get next sequence number for a call using Redis INCR
+   */
+  private async getNextSequence(callId: string): Promise<number> {
+    const seqKey = `call:${callId}:seq`;
+    const seq = await this.redis.incr(seqKey);
+
+    // Set expiration for sequence counter (24 hours after last increment)
+    await this.redis.expire(seqKey, 86400);
+
+    return seq;
+  }
+
+  /**
+   * Get human-readable role label
+   */
+  private getRoleLabel(role: SpeakerRole): string {
+    switch (role) {
+      case SpeakerRole.HUMAN:
+        return 'HUMAN';
+      case SpeakerRole.ASSISTANT:
+        return 'AI';
+      case SpeakerRole.IVR:
+        return 'IVR';
+      case SpeakerRole.SYSTEM:
+        return 'SYSTEM';
+      default:
+        return 'UNKNOWN';
+    }
+  }
+
+  /**
+   * Get call statistics including transcript metrics
+   */
+  async getCallStatistics(callId: string): Promise<{
+    totalTurns: number;
+    turnsByRole: Record<string, number>;
+    averageTurnLength: number;
+    conversationDuration?: number;
+    firstTurn?: Date;
+    lastTurn?: Date;
+  }> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const turns = await prisma.transcriptTurn.findMany({
+        where: { callId },
+        select: {
+          role: true,
+          text: true,
+          createdAt: true,
+        },
+        orderBy: { seq: 'asc' },
+      });
+
+      if (turns.length === 0) {
+        return {
+          totalTurns: 0,
+          turnsByRole: {},
+          averageTurnLength: 0,
+        };
+      }
+
+      const turnsByRole: Record<string, number> = {};
+      let totalTextLength = 0;
+
+      turns.forEach(turn => {
+        turnsByRole[turn.role] = (turnsByRole[turn.role] || 0) + 1;
+        totalTextLength += turn.text.length;
+      });
+
+      const firstTurn = turns[0].createdAt;
+      const lastTurn = turns[turns.length - 1].createdAt;
+      const conversationDuration = lastTurn.getTime() - firstTurn.getTime();
+
+      return {
+        totalTurns: turns.length,
+        turnsByRole,
+        averageTurnLength: Math.round(totalTextLength / turns.length),
+        conversationDuration,
+        firstTurn,
+        lastTurn,
+      };
+    } catch (error) {
+      this.logger.error(`Failed to get call statistics for ${callId}:`, error);
+      throw error;
+    }
+  }
+}
+```
 
 ## File: ./src/voice/services/ivr-orchestrator.service.ts
 
@@ -12886,6 +14345,7 @@ import { RedisService } from '../redis.service';
 import { TwilioService } from './twilio.service';
 import { IvrLoggerService } from './ivr-logger.service';
 import { TextToSpeechService } from './text-to-speech.service';
+import { TranscriptService } from './transcript.service';
 import {
   IvrState,
   IvrEvent,
@@ -12895,6 +14355,9 @@ import {
   getInitialState,
   shouldEnterIvrMode,
   isHumanDetected,
+  PROMPT_SILENCE_TIMEOUT_MS,
+  WAIT_AFTER_DTMF_MS,
+  WAIT_AFTER_SPEAK_MS,
 } from '../../conv-engine/ivr';
 
 @Injectable()
@@ -12907,11 +14370,12 @@ export class IvrOrchestratorService {
     private readonly twilio: TwilioService,
     private readonly ivrLogger: IvrLoggerService,
     private readonly tts: TextToSpeechService,
+    private readonly transcriptService: TranscriptService,
   ) {}
 
   async handleAsrPartial(callSid: string, callId: string, text: string): Promise<void> {
     const mode = await this.getIvrMode(callSid);
-    
+
     if (mode === 'off') {
       if (shouldEnterIvrMode(text)) {
         await this.enterIvrMode(callSid);
@@ -12920,20 +14384,41 @@ export class IvrOrchestratorService {
       return;
     }
 
-    await this.handleEvent(callSid, callId, { kind: 'asr.partial', text });
+    // Track last partial to detect if partials are cumulative or incremental
+    const lastPartialKey = `call:${callSid}:ivr:lastPartial`;
+    const lastPartial = await this.redis.get(lastPartialKey) || '';
+
+    let deltaText = text;
+
+    // Check if this partial appears to be cumulative (contains the previous partial)
+    if (lastPartial && text.startsWith(lastPartial)) {
+      // It's cumulative - extract only the new part
+      deltaText = text.slice(lastPartial.length).trim();
+      this.logger.debug(`Detected cumulative partial, extracted delta: "${deltaText}"`);
+    }
+
+    // Store current partial for next comparison
+    await this.redis.setex(lastPartialKey, 60, text);
+
+    // Only process if there's actual new content
+    if (deltaText) {
+      await this.handleEvent(callSid, callId, { kind: 'asr.partial', text: deltaText });
+    }
   }
 
   async handleAsrFinal(callSid: string, callId: string, text: string): Promise<void> {
     const mode = await this.getIvrMode(callSid);
-    
+
     this.logger.debug(`ASR Final: "${text}" (IVR mode: ${mode})`);
-    
+
+    // Clear the partial tracker since we have a final transcript
+    await this.redis.del(`call:${callSid}:ivr:lastPartial`);
+
     if (mode === 'off') {
       if (shouldEnterIvrMode(text)) {
         this.logger.log(`🤖 IVR detected in: "${text}" - entering IVR mode`);
         await this.enterIvrMode(callSid);
         await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
-        this.scheduleTimeout(callSid, callId, 500);
       } else {
         this.logger.debug(`No IVR cues detected in: "${text}"`);
       }
@@ -12947,8 +14432,6 @@ export class IvrOrchestratorService {
     }
 
     await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
-    
-    this.scheduleTimeout(callSid, callId, 500);
   }
 
   async handleDtmfInbound(callSid: string, callId: string, digit: string): Promise<void> {
@@ -12964,7 +14447,7 @@ export class IvrOrchestratorService {
 
   async handleStreamRestart(callSid: string, callId: string, newStreamSid: string): Promise<void> {
     const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
-    
+
     if (expectingRestart === '1') {
       await this.redis.del(`call:${callSid}:ivr:expectingRestart`);
       await this.redis.setex(`call:${callSid}:streamSid`, 7200, newStreamSid);
@@ -12980,15 +14463,26 @@ export class IvrOrchestratorService {
     try {
       const state = await this.loadState(callSid);
       const goal = await this.loadGoal(callSid);
-      
+
       const { state: nextState, effects } = reduce(state, event, goal);
-      
+
       for (const effect of effects) {
         await this.executeEffect(callSid, callId, effect);
       }
-      
+
       await this.saveState(callSid, nextState);
-      
+
+      // Schedule appropriate timer for the new state
+      this.scheduleNextTimer(callSid, callId, nextState);
+
+      // Special case: if we're still in ListeningPrompt and received ASR events,
+      // reschedule the timeout since lastHeardAt was refreshed
+      if (state.type === 'ListeningPrompt' && nextState.type === 'ListeningPrompt' &&
+          (event.kind === 'asr.partial' || event.kind === 'asr.final')) {
+        this.scheduleTimeout(callSid, callId, PROMPT_SILENCE_TIMEOUT_MS);
+        this.logger.debug(`Rescheduled ListeningPrompt timeout after ASR event: ${event.kind}`);
+      }
+
       this.logger.debug(
         `IVR state transition: ${state.type} -> ${nextState.type} on event ${event.kind}`,
       );
@@ -13003,23 +14497,30 @@ export class IvrOrchestratorService {
       case 'sendDTMF':
         await this.sendDtmf(callSid, effect.digits);
         break;
-      
+
       case 'speak':
         await this.speak(callSid, effect.text);
         break;
-      
+
       case 'wait':
         await new Promise(resolve => setTimeout(resolve, effect.ms));
         break;
-      
+
       case 'capturePrompt':
         await this.redis.setex(
           `call:${callSid}:ivr:lastPrompt`,
           300,
           effect.text,
         );
+
+        // Add IVR transcript for captured prompts
+        await this.transcriptService.addIvrTranscript(
+          callId,
+          effect.text,
+          { source: 'prompt_capture', callSid }
+        );
         break;
-      
+
       case 'logStep':
         await this.ivrLogger.logStep({
           callSid,
@@ -13027,7 +14528,7 @@ export class IvrOrchestratorService {
           ...effect.step,
         });
         break;
-      
+
       case 'setMode':
         await this.setIvrMode(callSid, effect.mode);
         break;
@@ -13041,13 +14542,26 @@ export class IvrOrchestratorService {
 
   private async speak(callSid: string, text: string): Promise<void> {
     this.logger.log(`Speaking text: "${text}" for call ${callSid}`);
-    const audioBuffer = await this.tts.synthesize(text);
-    
-    const base64Audio = audioBuffer.toString('base64');
-    await this.redis.publish(
-      `call:${callSid}:tts`,
-      JSON.stringify({ audio: base64Audio }),
-    );
+    const ulaw8k = await this.tts.synthesizeForIvr(text);
+
+    // Push μ-law 8kHz frames into the queue (20ms frames = 160 bytes @ 8kHz)
+    const bytesPerFrame = 160;
+    const queueKey = `call:${callSid}:tts:q`;
+
+    for (let i = 0; i < ulaw8k.length; i += bytesPerFrame) {
+      const frame = ulaw8k.subarray(i, i + bytesPerFrame);
+      await this.redis.rpush(queueKey, frame.toString('base64'));
+    }
+
+    // Optional: cap queue length to prevent memory issues (keep last 15 seconds = 750 frames)
+    const queueLength = await this.redis.llen(queueKey);
+    if (queueLength > 750) {
+      const excessFrames = queueLength - 750;
+      await this.redis.ltrim(queueKey, excessFrames, -1);
+      this.logger.warn(`Queue was too long, trimmed ${excessFrames} frames`);
+    }
+
+    this.logger.debug(`Pushed ${Math.ceil(ulaw8k.length / bytesPerFrame)} audio frames to queue`);
   }
 
   private async loadState(callSid: string): Promise<IvrState> {
@@ -13095,7 +14609,7 @@ export class IvrOrchestratorService {
       await this.redis.del(`call:${callSid}:ivr:mode`);
       this.logger.log(`IVR mode deactivated for call ${callSid}`);
     }
-    
+
     await this.redis.publish(
       `call:${callSid}:events`,
       JSON.stringify({
@@ -13107,11 +14621,12 @@ export class IvrOrchestratorService {
 
   private async enterIvrMode(callSid: string): Promise<void> {
     await this.setIvrMode(callSid, 'on');
-    await this.saveState(callSid, getInitialState());
-    
+    const initialState = getInitialState();
+    await this.saveState(callSid, initialState);
+
     // Check if goal was already set during call initiation
     const existingGoal = await this.loadGoal(callSid);
-    
+
     if (!existingGoal) {
       // Set a default goal if none was provided
       const defaultGoal = { target: 'support', synonyms: ['help', 'assistance', 'customer service'] };
@@ -13120,19 +14635,52 @@ export class IvrOrchestratorService {
     } else {
       this.logger.log(`Using existing IVR goal: ${JSON.stringify(existingGoal)}`);
     }
+
+    // Schedule timer for initial state (Idle - no timer needed)
+    // Timer will be scheduled when first event transitions to another state
+    this.clearTimeout(callSid);
   }
 
   private scheduleTimeout(callSid: string, callId: string, ms: number): void {
     this.clearTimeout(callSid);
-    
+
     const handle = setTimeout(() => {
       this.handleTimeout(callSid, callId).catch(error => {
         this.logger.error(`Error in timeout handler: ${error.message}`);
       });
       this.timeoutHandles.delete(callSid);
     }, ms);
-    
+
     this.timeoutHandles.set(callSid, handle);
+  }
+
+  private scheduleNextTimer(callSid: string, callId: string, state: IvrState): void {
+    switch (state.type) {
+      case 'ListeningPrompt':
+        // Schedule timeout for trailing silence detection
+        this.scheduleTimeout(callSid, callId, PROMPT_SILENCE_TIMEOUT_MS);
+        this.logger.debug(`Scheduled ListeningPrompt timeout: ${PROMPT_SILENCE_TIMEOUT_MS}ms`);
+        break;
+
+      case 'WaitingPrompt':
+        // Schedule timeout based on state.until timestamp
+        const waitMs = Math.max(1, (state as any).until - Date.now());
+        this.scheduleTimeout(callSid, callId, waitMs);
+        this.logger.debug(`Scheduled WaitingPrompt timeout: ${waitMs}ms`);
+        break;
+
+      case 'Speaking':
+        // Schedule timeout based on state.until timestamp
+        const speakMs = Math.max(1, (state as any).until - Date.now());
+        this.scheduleTimeout(callSid, callId, speakMs);
+        this.logger.debug(`Scheduled Speaking timeout: ${speakMs}ms`);
+        break;
+
+      default:
+        // Clear timeout for other states (Idle, Deciding, SendingDTMF, Done)
+        this.clearTimeout(callSid);
+        this.logger.debug(`Cleared timeout for state: ${state.type}`);
+    }
   }
 
   private clearTimeout(callSid: string): void {
@@ -13150,13 +14698,13 @@ export class IvrOrchestratorService {
       `call:${callSid}:ivr:state`,
       `call:${callSid}:ivr:goal`,
       `call:${callSid}:ivr:lastPrompt`,
+      `call:${callSid}:ivr:lastPartial`,
       `call:${callSid}:ivr:expectingRestart`,
     ];
     await this.redis.del(keys);
   }
 }
 ```
-
 
 ## File: ./src/voice/services/twilio.service.ts
 
@@ -13180,31 +14728,39 @@ export class TwilioService {
   async sendDigitsAndReconnect(callSid: string, digits: string): Promise<void> {
     try {
       const wsUrl = `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`;
-      
+
       const twiml = new twilio.twiml.VoiceResponse();
-      
+
       twiml.play({ digits });
-      
+
       const connect = twiml.connect();
       connect.stream({
         url: wsUrl,
       });
-      
+
       const twimlString = twiml.toString();
-      
+
       this.logger.log(`Updating call ${callSid} with DTMF digits: ${digits}`);
-      
+
+      // Set expecting restart flag with short TTL
       await this.redis.setex(
         `call:${callSid}:ivr:expectingRestart`,
         5,
         '1',
       );
-      
-      await this.twilioClient.calls(callSid).update({
-        twiml: twimlString,
-      });
-      
-      this.logger.log(`Successfully sent DTMF digits and initiated reconnect for ${callSid}`);
+
+      try {
+        await this.twilioClient.calls(callSid).update({
+          twiml: twimlString,
+        });
+
+        this.logger.log(`Successfully sent DTMF digits and initiated reconnect for ${callSid}`);
+      } catch (twilioError) {
+        // Rollback the expectingRestart flag if Twilio update fails
+        this.logger.error(`Twilio update failed for call ${callSid}, clearing expectingRestart flag`);
+        await this.redis.del(`call:${callSid}:ivr:expectingRestart`);
+        throw twilioError;
+      }
     } catch (error) {
       this.logger.error(`Failed to send digits for call ${callSid}:`, error);
       throw error;
@@ -13246,12 +14802,14 @@ export class TwilioService {
 }
 ```
 
-
 ## File: ./src/voice/services/text-to-speech.service.ts
 
 ```
 import { Injectable, Logger } from '@nestjs/common';
 import OpenAI from 'openai';
+import * as ffmpeg from 'fluent-ffmpeg';
+import { Readable } from 'stream';
+import { pcm16ToMuLaw, resample16kTo8k } from '../audio-utils';
 
 @Injectable()
 export class TextToSpeechService {
@@ -13267,7 +14825,7 @@ export class TextToSpeechService {
   async synthesize(text: string, voice: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer' = 'nova'): Promise<Buffer> {
     try {
       this.logger.debug(`Synthesizing speech for text: "${text}" with voice: ${voice}`);
-      
+
       const response = await this.openai.audio.speech.create({
         model: 'tts-1',
         voice,
@@ -13276,9 +14834,9 @@ export class TextToSpeechService {
       });
 
       const buffer = Buffer.from(await response.arrayBuffer());
-      
+
       this.logger.debug(`Successfully synthesized ${buffer.length} bytes of audio`);
-      
+
       return buffer;
     } catch (error) {
       this.logger.error(`Failed to synthesize speech: ${error.message}`);
@@ -13287,12 +14845,61 @@ export class TextToSpeechService {
   }
 
   async synthesizeForIvr(text: string): Promise<Buffer> {
-    // Use a clear, professional voice for IVR responses
-    return this.synthesize(text, 'nova');
+    try {
+      this.logger.debug(`Synthesizing IVR speech: "${text}"`);
+
+      // Get MP3 from OpenAI TTS
+      const response = await this.openai.audio.speech.create({
+        model: 'tts-1',
+        voice: 'nova',
+        input: text,
+        response_format: 'mp3',
+      });
+
+      const mp3Buffer = Buffer.from(await response.arrayBuffer());
+
+      // Convert MP3 to PCM16 8kHz using ffmpeg
+      const pcm16Buffer = await this.convertMp3ToPCM16_8k(mp3Buffer);
+
+      // Convert PCM16 to μ-law
+      const pcm16Array = new Int16Array(pcm16Buffer.buffer, pcm16Buffer.byteOffset, pcm16Buffer.length / 2);
+      const muLawBuffer = pcm16ToMuLaw(pcm16Array);
+
+      this.logger.debug(`Converted to ${muLawBuffer.length} bytes of μ-law audio`);
+
+      return muLawBuffer;
+    } catch (error) {
+      this.logger.error(`Failed to synthesize IVR speech: ${error.message}`);
+      throw error;
+    }
+  }
+
+  private async convertMp3ToPCM16_8k(mp3Buffer: Buffer): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+
+      const command = ffmpeg()
+        .input(Readable.from(mp3Buffer))
+        .inputFormat('mp3')
+        .audioCodec('pcm_s16le')
+        .audioChannels(1)
+        .audioFrequency(8000)
+        .format('s16le')
+        .on('error', (err) => {
+          this.logger.error(`FFmpeg error: ${err.message}`);
+          reject(err);
+        })
+        .on('end', () => {
+          resolve(Buffer.concat(chunks));
+        });
+
+      const stream = command.pipe();
+      stream.on('data', (chunk) => chunks.push(chunk));
+      stream.on('error', reject);
+    });
   }
 }
 ```
-
 
 ## File: ./src/voice/services/ivr-logger.service.ts
 
@@ -13323,7 +14930,7 @@ export class IvrLoggerService {
     try {
       const seqKey = `call:${params.callSid}:seq`;
       const seq = await this.redis.incr(seqKey);
-      
+
       await this.redis.expire(seqKey, 7200);
 
       const prisma = this.coldStartService.getPrismaClient();
@@ -13383,6 +14990,333 @@ export class IvrLoggerService {
 }
 ```
 
+## File: ./src/voice/services/call-status.service.ts
+
+```
+import { Injectable, Logger } from '@nestjs/common';
+import { CallStatus } from '@prisma/client';
+import { ColdStartService } from '../cold-start.service';
+
+interface StatusTransition {
+  from: CallStatus;
+  to: CallStatus;
+  reason?: string;
+}
+
+export interface CallStatusWithHistory {
+  id: string;
+  status: CallStatus;
+  statusHistory: Array<{
+    id: string;
+    status: CallStatus;
+    reason: string | null;
+    createdAt: Date;
+  }>;
+}
+
+@Injectable()
+export class CallStatusService {
+  private readonly logger = new Logger(CallStatusService.name);
+
+  // Valid status transitions
+  private readonly validTransitions: Map<CallStatus, CallStatus[]> = new Map([
+    [CallStatus.QUEUED, [CallStatus.IN_PROGRESS, CallStatus.FAILED]],
+    [CallStatus.IN_PROGRESS, [CallStatus.HOLD, CallStatus.COMPLETED, CallStatus.FAILED]],
+    [CallStatus.HOLD, [CallStatus.IN_PROGRESS, CallStatus.COMPLETED, CallStatus.FAILED]],
+    [CallStatus.COMPLETED, []], // Terminal state
+    [CallStatus.FAILED, []], // Terminal state
+  ]);
+
+  constructor(private readonly coldStartService: ColdStartService) {}
+
+  /**
+   * Update call status with history tracking
+   */
+  async updateStatus(
+    callId: string,
+    newStatus: CallStatus,
+    reason?: string,
+  ): Promise<void> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Get current call status
+      const currentCall = await prisma.call.findUnique({
+        where: { id: callId },
+        select: { status: true },
+      });
+
+      if (!currentCall) {
+        throw new Error(`Call ${callId} not found`);
+      }
+
+      // Validate transition
+      if (!this.isValidTransition(currentCall.status, newStatus)) {
+        this.logger.warn(
+          `Invalid status transition for call ${callId}: ${currentCall.status} -> ${newStatus}`,
+        );
+        // Allow the transition but log it as a warning
+      }
+
+      // Update call status and create history entry in a transaction
+      await prisma.$transaction(async (tx) => {
+        // Update call status
+        await tx.call.update({
+          where: { id: callId },
+          data: {
+            status: newStatus,
+            endedAt: this.isTerminalStatus(newStatus) ? new Date() : undefined,
+          },
+        });
+
+        // Create status history entry
+        await tx.callStatusHistory.create({
+          data: {
+            callId,
+            status: newStatus,
+            reason,
+          },
+        });
+      });
+
+      this.logger.log(
+        `Status updated for call ${callId}: ${currentCall.status} -> ${newStatus}${
+          reason ? ` (${reason})` : ''
+        }`,
+      );
+    } catch (error) {
+      this.logger.error(`Failed to update status for call ${callId}:`, error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get current call status
+   */
+  async getCurrentStatus(callId: string): Promise<CallStatus | null> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const call = await prisma.call.findUnique({
+        where: { id: callId },
+        select: { status: true },
+      });
+
+      return call?.status || null;
+    } catch (error) {
+      this.logger.error(`Failed to get status for call ${callId}:`, error);
+      return null;
+    }
+  }
+
+  /**
+   * Get call status history
+   */
+  async getStatusHistory(callId: string): Promise<CallStatusWithHistory | null> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const call = await prisma.call.findUnique({
+        where: { id: callId },
+        select: {
+          id: true,
+          status: true,
+          statusHistory: {
+            orderBy: { createdAt: 'asc' },
+            select: {
+              id: true,
+              status: true,
+              reason: true,
+              createdAt: true,
+            },
+          },
+        },
+      });
+
+      return call;
+    } catch (error) {
+      this.logger.error(
+        `Failed to get status history for call ${callId}:`,
+        error,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Get calls by status with pagination
+   */
+  async getCallsByStatus(
+    status: CallStatus,
+    limit = 50,
+    offset = 0,
+  ): Promise<Array<{
+    id: string;
+    status: CallStatus;
+    twilioCallSid: string | null;
+    from: string;
+    to: string;
+    businessName: string | null;
+    createdAt: Date;
+    answeredAt: Date | null;
+    endedAt: Date | null;
+  }>> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      const calls = await prisma.call.findMany({
+        where: { status },
+        select: {
+          id: true,
+          status: true,
+          twilioCallSid: true,
+          from: true,
+          to: true,
+          businessName: true,
+          createdAt: true,
+          answeredAt: true,
+          endedAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+      });
+
+      return calls;
+    } catch (error) {
+      this.logger.error(`Failed to get calls by status ${status}:`, error);
+      return [];
+    }
+  }
+
+  /**
+   * Update status based on Twilio webhook events
+   */
+  async handleTwilioStatusUpdate(
+    twilioCallSid: string,
+    twilioStatus: string,
+    reason?: string,
+  ): Promise<void> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Find call by Twilio SID
+      const call = await prisma.call.findUnique({
+        where: { twilioCallSid },
+        select: { id: true, status: true },
+      });
+
+      if (!call) {
+        this.logger.warn(
+          `Call not found for Twilio SID ${twilioCallSid}, status: ${twilioStatus}`,
+        );
+        return;
+      }
+
+      // Map Twilio status to our CallStatus
+      const mappedStatus = this.mapTwilioStatus(twilioStatus);
+      if (!mappedStatus) {
+        this.logger.debug(
+          `Ignoring Twilio status ${twilioStatus} for call ${call.id}`,
+        );
+        return;
+      }
+
+      await this.updateStatus(
+        call.id,
+        mappedStatus,
+        reason || `Twilio: ${twilioStatus}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to handle Twilio status update for ${twilioCallSid}:`,
+        error,
+      );
+    }
+  }
+
+  /**
+   * Check if a status transition is valid
+   */
+  private isValidTransition(from: CallStatus, to: CallStatus): boolean {
+    const allowedTransitions = this.validTransitions.get(from) || [];
+    return allowedTransitions.includes(to);
+  }
+
+  /**
+   * Check if status is terminal (call ended)
+   */
+  private isTerminalStatus(status: CallStatus): boolean {
+    return status === CallStatus.COMPLETED || status === CallStatus.FAILED;
+  }
+
+  /**
+   * Map Twilio status to our CallStatus enum
+   */
+  private mapTwilioStatus(twilioStatus: string): CallStatus | null {
+    switch (twilioStatus.toLowerCase()) {
+      case 'initiated':
+      case 'ringing':
+        return null; // Don't update - we'll handle this via WebSocket events
+      case 'answered':
+      case 'in-progress':
+        return CallStatus.IN_PROGRESS;
+      case 'completed':
+        return CallStatus.COMPLETED;
+      case 'failed':
+      case 'busy':
+      case 'no-answer':
+      case 'canceled':
+        return CallStatus.FAILED;
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Initialize call status when creating a new call
+   */
+  async initializeCallStatus(callId: string, reason?: string): Promise<void> {
+    await this.updateStatus(callId, CallStatus.QUEUED, reason || 'Call created');
+  }
+
+  /**
+   * Mark call as in progress (when WebSocket stream starts)
+   */
+  async markInProgress(callId: string, reason?: string): Promise<void> {
+    await this.updateStatus(
+      callId,
+      CallStatus.IN_PROGRESS,
+      reason || 'Stream started',
+    );
+  }
+
+  /**
+   * Mark call as completed (successful goal achievement)
+   */
+  async markCompleted(callId: string, reason?: string): Promise<void> {
+    await this.updateStatus(
+      callId,
+      CallStatus.COMPLETED,
+      reason || 'Goal achieved',
+    );
+  }
+
+  /**
+   * Mark call as failed (goal not achieved or error)
+   */
+  async markFailed(callId: string, reason?: string): Promise<void> {
+    await this.updateStatus(callId, CallStatus.FAILED, reason || 'Call failed');
+  }
+
+  /**
+   * Mark call on hold (detected by HoldDetector - future enhancement)
+   */
+  async markOnHold(callId: string, reason?: string): Promise<void> {
+    await this.updateStatus(callId, CallStatus.HOLD, reason || 'Call on hold');
+  }
+}
+```
 
 ## File: ./src/voice/vad.service.ts
 
@@ -13422,7 +15356,7 @@ export class VadService {
     startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
     endThreshold: 0.018, // Lower threshold to avoid cutting off speech
     minSpeechMs: 200, // Increased minimum speech duration
-    endSilenceMs: 800, // INCREASED: 800ms trailing silence for better barge-in timing
+    endSilenceMs: 1200, // INCREASED: 1.2 seconds to prevent cutting off speech
     smoothingFactor: 0.4, // More smoothing to reduce noise triggers
   };
 
@@ -13451,7 +15385,7 @@ export class VadService {
     };
 
     this.sessions.set(streamSid, session);
-    this.logger.log(`Started VAD session for stream ${streamSid}`);
+    this.logger.debug(`Started VAD session for stream ${streamSid}`);
   }
 
   async processAudio(streamSid: string, pcm16: Int16Array): Promise<void> {
@@ -13480,11 +15414,11 @@ export class VadService {
           session.state = 'speech';
           session.speechStartTime = now;
           session.silenceStartTime = undefined;
-          
+
           // Clear any pending silence timer
           this.clearSilenceTimer(session);
 
-          this.logger.log(`🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`);
+          this.logger.debug(`🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`);
 
           await this.handleSpeechStart(session);
         }
@@ -13495,20 +15429,20 @@ export class VadService {
           // Potential end of speech - start tracking silence
           if (!session.silenceStartTime) {
             session.silenceStartTime = now;
-            this.logger.log(`🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`);
-            
+            this.logger.debug(`🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`);
+
             // Start the silence timer - this will fire even if no more frames arrive
             this.startSilenceTimer(session);
           }
 
           const silenceDuration = now - session.silenceStartTime;
-          
+
           // Removed frequent silence progress logging
         } else {
           // Still speaking - cancel pending turn end
           session.silenceStartTime = undefined;
           this.clearSilenceTimer(session);
-          
+
           // Removed frequent speech resumed logging
         }
         break;
@@ -13538,7 +15472,7 @@ export class VadService {
 
   private async handleTurnEnd(session: VadSession): Promise<void> {
     // Removed verbose turn end sequence logging
-    
+
     // Emit turn end event
     session.events.emit('turn_end');
 
@@ -13559,7 +15493,14 @@ export class VadService {
       }),
     );
 
-    // Removed verbose commit logging
+    // Check if we're in IVR mode
+    const ivrMode = await this.redis.get(`call:${session.callSid}:ivr:mode`);
+    if (ivrMode === 'on') {
+      this.logger.debug('IVR mode active; skipping LLM response request.');
+      // Still commit the segment to clear the audio buffer, but don't request response
+      await this.realtimeClient.commitSegment(session.streamSid);
+      return;
+    }
 
     // Add small delay to ensure all buffered audio is sent to OpenAI
     // At 100ms chunk size, max 1 chunk might still be buffering
@@ -13567,7 +15508,7 @@ export class VadService {
 
     // Commit audio segment and request response from OpenAI
     await this.realtimeClient.commitSegment(session.streamSid);
-    
+
     // Removed verbose response request logging
     await this.realtimeClient.requestResponse(session.streamSid, {
       style: 'brief',
@@ -13629,7 +15570,7 @@ export class VadService {
     this.clearSilenceTimer(session);
 
     this.sessions.delete(streamSid);
-    this.logger.log(`Stopped VAD session for stream ${streamSid}`);
+    this.logger.debug(`Stopped VAD session for stream ${streamSid}`);
   }
 
   // Event handler registration
@@ -13675,20 +15616,20 @@ export class VadService {
     }
 
     const waitMs = session.config.endSilenceMs;
-    
+
     session.silenceTimer = setTimeout(async () => {
-      
+
       // Timer is authoritative - if it fires, we finalize the turn
       // Check minimum speech duration before finalizing
       const speechDuration = Date.now() - (session.speechStartTime || Date.now());
       if (speechDuration >= session.config.minSpeechMs) {
         this.logger.log(`🎯 ${new Date().toISOString().slice(11, 23)} TURN END (${speechDuration}ms)`);
-        
+
         session.state = 'idle';
         session.speechStartTime = undefined;
         session.silenceStartTime = undefined;
         session.silenceTimer = undefined;
-        
+
         await this.handleTurnEnd(session);
       } else {
         this.logger.warn(`Timer fired but speech too short (${speechDuration}ms < ${session.config.minSpeechMs}ms), treating as noise - this might explain empty transcripts`);
@@ -13710,48 +15651,69 @@ export class VadService {
 
 ```
 
-
 ## File: ./src/voice/realtime-client.service.ts
 
 ```
 /* eslint-disable @typescript-eslint/require-await */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CallStatus } from '@prisma/client';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { CallStatusService } from './services/call-status.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { TranscriptService } from './services/transcript.service';
+import { VoiceService } from './voice.service';
 
 interface RealtimeSession {
   ws: WebSocket;
   callSid: string;
-  streamSid: string;
+  currentStreamSid: string;
   events: EventEmitter;
   isConnected: boolean;
   audioBuffer: Buffer[];
+  streamAudioBuffers: Map<string, Buffer[]>; // Per-stream audio buffers
+  responseInProgress: boolean; // Track if OpenAI is generating a response
+  responseId?: string; // Track the current response ID
 }
 
 @Injectable()
 export class RealtimeClientService {
   private readonly logger = new Logger(RealtimeClientService.name);
-  private sessions = new Map<string, RealtimeSession>();
+  private sessions = new Map<string, RealtimeSession>(); // Keyed by callSid
+  private streamToCall = new Map<string, string>(); // Maps streamSid -> callSid
+  private conversionQueue: Promise<Buffer> = Promise.resolve(Buffer.alloc(0)); // Serialize conversions
+  private shouldFlushQueue = false; // Flag to flush conversion queue on barge-in
 
   constructor(
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
     private readonly ivrOrchestrator: IvrOrchestratorService,
     private readonly coldStartService: ColdStartService,
+    private readonly voiceService: VoiceService,
+    private readonly transcriptService: TranscriptService,
+    private readonly callStatusService: CallStatusService,
   ) {}
 
   async start(
     callSid: string,
     streamSid: string,
     hospital?: string,
+    goal?: { target: string; synonyms?: string[] },
   ): Promise<void> {
-    if (this.sessions.has(streamSid)) {
-      this.logger.warn(`Session already exists for stream ${streamSid}`);
+    // Check if we already have a session for this call
+    const existingSession = this.sessions.get(callSid);
+    if (existingSession) {
+      // Reassociate with new stream
+      this.logger.debug(
+        `Reassociating existing session for call ${callSid} with new stream ${streamSid}`,
+      );
+      existingSession.currentStreamSid = streamSid;
+      existingSession.streamAudioBuffers.set(streamSid, []);
+      this.streamToCall.set(streamSid, callSid);
       return;
     }
 
@@ -13760,12 +15722,20 @@ export class RealtimeClientService {
       throw new Error('OPENAI_API_KEY is not configured');
     }
 
+    // Validate API key format
+    if (!apiKey.startsWith('sk-')) {
+      this.logger.error(
+        `Invalid OpenAI API key format - should start with 'sk-'`,
+      );
+      throw new Error('Invalid OpenAI API key format');
+    }
+
     const model = this.configService.get(
       'OPENAI_REALTIME_MODEL',
       'gpt-4o-realtime-preview-2024-12-17',
     );
 
-    this.logger.log(`🔧 Using OpenAI model: ${model}`);
+    this.logger.debug(`🔧 Using OpenAI model: ${model}`);
 
     this.logger.log(
       `Starting OpenAI Realtime session for call ${callSid}, stream ${streamSid}`,
@@ -13774,106 +15744,242 @@ export class RealtimeClientService {
     // Create WebSocket connection to OpenAI with model parameter
     const wsUrl = `wss://api.openai.com/v1/realtime?model=${model}`;
     this.logger.debug(`Connecting to OpenAI Realtime: ${wsUrl}`);
+    this.logger.debug(
+      `Using API key: ${apiKey ? `${apiKey.substring(0, 10)}...` : 'MISSING'}`,
+    );
+
     const ws = new WebSocket(wsUrl, {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'OpenAI-Beta': 'realtime=v1',
       },
+      handshakeTimeout: 30000, // 30 second timeout
     });
+
+    this.logger.debug(
+      `WebSocket created, readyState: ${ws.readyState} (CONNECTING=0, OPEN=1, CLOSING=2, CLOSED=3)`,
+    );
+
+    // Add immediate state monitoring
+    const stateMonitor = setInterval(() => {
+      if (session?.isConnected) {
+        clearInterval(stateMonitor);
+        return;
+      }
+      this.logger.debug(
+        `WebSocket state check - readyState: ${ws.readyState}, connected: ${session?.isConnected || false}`,
+      );
+    }, 2000);
 
     const events = new EventEmitter();
     const session: RealtimeSession = {
       ws,
       callSid,
-      streamSid,
+      currentStreamSid: streamSid,
       events,
       isConnected: false,
       audioBuffer: [],
+      streamAudioBuffers: new Map([[streamSid, []]]),
+      responseInProgress: false,
+      responseId: undefined,
     };
 
-    this.sessions.set(streamSid, session);
+    this.sessions.set(callSid, session);
+    this.streamToCall.set(streamSid, callSid);
+
+    this.logger.debug(
+      `Created session mapping: stream ${streamSid} -> call ${callSid}`,
+    );
+
+    // Set up connection timeout
+    this.logger.debug(`Setting up 30s connection timeout for call ${callSid}`);
+    const connectionTimeout = setTimeout(() => {
+      if (!session.isConnected) {
+        this.logger.error(
+          `OpenAI WebSocket connection timeout after 30s for call ${callSid}`,
+        );
+        this.logger.error(
+          `Final WebSocket state: ${ws.readyState}, URL: ${wsUrl}`,
+        );
+        clearInterval(stateMonitor);
+        ws.terminate();
+        this.sessions.delete(callSid);
+        this.streamToCall.delete(streamSid);
+      }
+    }, 30000);
 
     // Set up WebSocket event handlers
     ws.on('open', () => {
-      this.logger.log(`OpenAI WebSocket connected for stream ${streamSid}`);
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
+      this.logger.log(`🟢 OpenAI WebSocket connected for call ${callSid}`);
       session.isConnected = true;
 
-      // Send session configuration
-      const greetingInstruction = hospital
-        ? `Start the conversation by saying "Hello, am I speaking with ${hospital}?" then continue as a helpful AI assistant.`
-        : 'Start the conversation by saying "Hello" then continue as a helpful AI assistant.';
+      // Process any buffered audio now that we're connected
+      this.processBufferedAudio(callSid, streamSid);
 
+      // Greeting instruction
+      const greetingInstruction = hospital
+        ? `Start by saying "Hello, am I speaking with ${hospital}?"`
+        : `Start by saying "Hello"`; // Simple, not over-eager
+
+      // Defaults
+      let primaryGoal =
+        'connect with the person responsible for physician staffing and get their contact details';
+      let departmentFocus = 'physician recruitment or medical staffing';
+      let openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I'm trying to reach the person who manages physician recruitment. Could you direct me to them?`;
+
+      // Customize if a goal is provided
+      if (goal?.target) {
+        const target = goal.target.toLowerCase();
+        const synonyms = goal.synonyms?.map((s) => s.toLowerCase()) || [];
+        const synonymList =
+          goal.synonyms && goal.synonyms.length > 0
+            ? ` (also known as: ${goal.synonyms.join(', ')})`
+            : '';
+
+        if (target === 'operator' || synonyms.includes('operator')) {
+          primaryGoal = 'reach a human operator or representative';
+          departmentFocus = 'a live person who can assist';
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I need to speak with someone who can help me. Could you connect me with an operator or representative?`;
+        } else if (target.includes('billing') || target.includes('account')) {
+          primaryGoal = `reach the ${goal.target} department${synonymList}`;
+          departmentFocus = `${goal.target}${synonymList}`;
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I need to speak with someone in ${goal.target}. Could you transfer me to that department?`;
+        } else {
+          primaryGoal = `reach the ${goal.target} department${synonymList}`;
+          departmentFocus = `${goal.target}${synonymList}`;
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I'm trying to reach ${goal.target}. Could you direct me to the right person?`;
+        }
+      }
+
+      // Build session configuration
       const sessionConfig = {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions: `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
-          voice: 'coral', // Natural conversational voice
-          input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
-          output_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
-          input_audio_transcription: {
-            model: 'whisper-1',
-          },
-          turn_detection: null, // We handle VAD locally
+          instructions: `${greetingInstruction}
+
+You are Stephanie, a staffing coordinator calling on behalf of Adorable Medical Staffing. Your goal is to connect with ${departmentFocus}.
+Primary goal: ${primaryGoal}.
+
+Key behaviors:
+- Be professional and concise (1–2 sentences per response)
+- If unclear, politely ask: "I'm sorry, could you repeat that?"
+- Only say single words like "operator" if you clearly hear an automated menu (e.g. "press 1", "say operator")
+- With humans, always converse normally
+- When speaking with a receptionist, gather the contact person's name, title, extension, and email before transfers
+- Confirm details by repeating back names and numbers
+- End the call politely if: the person cannot help with ${goal?.target || 'physician recruitment'}, goodbyes are exchanged, or staffing services are declined
+- To end: "Thank you for your time. Have a great day!" then remain silent
+
+HOLD HANDLING:
+- If you hear "hold", "one moment", "please wait", "I'll transfer you", or similar phrases, respond with "Okay, I'll hold. Thank you." then enter HOLD MODE
+- In HOLD MODE: stay completely silent, even during long silences or music
+- Exit HOLD MODE when a human resumes conversation (e.g. "Hello", "Are you there?", "Thank you for holding")
+- When resuming, respond naturally: "Yes, I'm here" or "Thank you for holding"
+
+Opening script: "${openingScript}"
+
+Keep responses natural, polite, and confident.`,
+          voice: 'marin', // Natural conversational voice
+          input_audio_format: 'g711_ulaw',
+          output_audio_format: 'g711_ulaw',
+          input_audio_transcription: { model: 'whisper-1' },
+          turn_detection: null, // VAD handled locally
           temperature: 0.8,
           max_response_output_tokens: 4096,
         },
       };
 
-      this.logger.log(
-        `🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`,
-      );
+      this.logger.debug(`🔧 Session config sent for call ${callSid}`);
       ws.send(JSON.stringify(sessionConfig));
-      this.logger.debug(`Sent session config for stream ${streamSid}`);
 
-      // Request initial greeting response
+      // Request initial greeting after short delay
       setTimeout(() => {
-        if (session.ws.readyState === session.ws.OPEN) {
+        if (
+          session.ws.readyState === session.ws.OPEN &&
+          !session.responseInProgress
+        ) {
+          session.responseInProgress = true;
           const greetingRequest = {
             type: 'response.create',
             response: {
               modalities: ['text', 'audio'],
-              instructions: hospital
-                ? `Say "Hello, am I speaking with ${hospital}?" in a friendly tone.`
-                : 'Say "Hello" in a friendly tone.',
             },
           };
           session.ws.send(JSON.stringify(greetingRequest));
           this.logger.log(`Requested initial greeting for stream ${streamSid}`);
         }
-      }, 100); // Small delay to ensure session is ready
+      }, 250); // slightly longer for pipeline stability
     });
 
-    ws.on('message', async (data: WebSocket.Data) => {
-      try {
-        const message = JSON.parse(data.toString());
-        await this.handleRealtimeMessage(streamSid, message);
-      } catch (error) {
-        this.logger.error(`Error parsing OpenAI message: ${error}`);
-      }
+    ws.on('message', (data: WebSocket.Data) => {
+      (async () => {
+        try {
+          const message = JSON.parse(data.toString());
+          await this.handleRealtimeMessage(callSid, message);
+        } catch (error) {
+          this.logger.error(`Error parsing OpenAI message: ${error}`);
+        }
+      })();
     });
 
     ws.on('error', (error) => {
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
       this.logger.error(
-        `OpenAI WebSocket error for stream ${streamSid}: ${error.message}`,
+        `🔴 OpenAI WebSocket error for call ${callSid} (stream ${streamSid}): ${error.message}`,
       );
       this.logger.error(`WebSocket error stack: ${error.stack}`);
-      session.isConnected = false;
+      this.logger.error(`WebSocket readyState at error: ${ws.readyState}`);
+
+      // Check if this is a connection error vs runtime error
+      if (!session.isConnected) {
+        this.logger.error(
+          `Connection failed during handshake for call ${callSid}`,
+        );
+        this.sessions.delete(callSid);
+        this.streamToCall.delete(streamSid);
+      } else {
+        session.isConnected = false;
+      }
     });
 
-    ws.on('close', () => {
-      this.logger.log(`OpenAI WebSocket closed for stream ${streamSid}`);
+    ws.on('close', (code, reason) => {
+      clearTimeout(connectionTimeout);
+      clearInterval(stateMonitor);
+      this.logger.log(
+        `🔴 OpenAI WebSocket closed for call ${callSid} (stream ${streamSid}), code: ${code}, reason: ${reason || 'no reason provided'}`,
+      );
       session.isConnected = false;
-      this.sessions.delete(streamSid);
+      this.sessions.delete(callSid); // FIX: Use callSid instead of streamSid
     });
   }
 
   async appendAudio(streamSid: string, muLawBuffer: Buffer): Promise<void> {
-    const session = this.sessions.get(streamSid);
-    if (!session || !session.isConnected) {
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
       this.logger.warn(
-        `Cannot append audio: session not found or not connected for stream ${streamSid}`,
+        `No call mapping found for stream ${streamSid}. Available mappings: ${Array.from(this.streamToCall.keys()).join(', ')}`,
       );
+      return;
+    }
+    const session = this.sessions.get(callSid);
+    if (!session) {
+      this.logger.warn(
+        `No session found for call ${callSid} (stream ${streamSid})`,
+      );
+      return;
+    }
+    if (!session.isConnected) {
+      this.logger.debug(
+        `Session not yet connected for call ${callSid} (stream ${streamSid}), buffering audio`,
+      );
+      // Buffer audio until connection is ready
+      const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
+      streamBuffer.push(muLawBuffer);
+      session.streamAudioBuffers.set(streamSid, streamBuffer);
       return;
     }
 
@@ -13886,9 +15992,19 @@ export class RealtimeClientService {
     // 200ms at 8kHz = 1600 bytes of μ-law data (increased for better transcription)
     const bytesPerChunk = 1600; // 200ms at 8kHz (better for speech recognition)
 
-    // Add to buffer (but now it's a Buffer array, not Int16Array)
-    session.audioBuffer = session.audioBuffer || [];
-    session.audioBuffer.push(muLawBuffer);
+    // Add to the current stream's buffer
+    const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
+    streamBuffer.push(muLawBuffer);
+    session.streamAudioBuffers.set(streamSid, streamBuffer);
+
+    // Also update the main audio buffer if this is the current stream
+    if (streamSid === session.currentStreamSid) {
+      session.audioBuffer = session.audioBuffer || [];
+      session.audioBuffer.push(muLawBuffer);
+    } else {
+      // Different stream, don't process audio
+      return;
+    }
 
     // Calculate total buffered bytes
     const totalBytes = session.audioBuffer.reduce(
@@ -13913,7 +16029,7 @@ export class RealtimeClientService {
 
       // Removed verbose audio send logging
 
-      if (session.ws.readyState === session.ws.OPEN) {
+      isOpen(session.ws) {
         session.ws.send(JSON.stringify(audioMessage));
       } else {
         this.logger.error(
@@ -13925,10 +16041,17 @@ export class RealtimeClientService {
   }
 
   async commitSegment(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      this.logger.warn(
+        `No call mapping found for stream ${streamSid} in commitSegment`,
+      );
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
       this.logger.warn(
-        `Cannot commit segment: session not found or not connected for stream ${streamSid}`,
+        `Cannot commit segment: session not found or not connected for call ${callSid} (stream ${streamSid})`,
       );
       return;
     }
@@ -13950,7 +16073,7 @@ export class RealtimeClientService {
         };
         // Removed verbose audio quality logging
 
-        if (session.ws.readyState === session.ws.OPEN) {
+        isOpen(session.ws) {
           session.ws.send(JSON.stringify(audioMessage));
         } else {
           this.logger.error(
@@ -13967,7 +16090,7 @@ export class RealtimeClientService {
       type: 'input_audio_buffer.commit',
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(commitMessage));
       // Removed verbose commit logging
     } else {
@@ -13982,23 +16105,34 @@ export class RealtimeClientService {
     streamSid: string,
     options?: { style?: 'brief' | 'detailed' },
   ): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
       return;
     }
+
+    // Check if response is already in progress
+    if (session.responseInProgress) {
+      this.logger.warn(
+        `Response already in progress for call ${callSid}, skipping request`,
+      );
+      return;
+    }
+
+    session.responseInProgress = true;
 
     const responseMessage = {
       type: 'response.create',
       response: {
         modalities: ['text', 'audio'],
-        instructions:
-          options?.style === 'detailed'
-            ? 'Provide a detailed response.'
-            : 'Keep your response brief and to the point. Maximum 2 sentences.',
+        // Don't override session instructions - let the persona continue
       },
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(responseMessage));
       this.logger.debug(`Requested response for stream ${streamSid}`);
     } else {
@@ -14006,20 +16140,27 @@ export class RealtimeClientService {
         `WebSocket not open during response request for stream ${streamSid}`,
       );
       session.isConnected = false;
+      session.responseInProgress = false; // Reset on error
     }
   }
 
   async cancelResponse(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+    const session = this.sessions.get(callSid);
     if (!session || !session.isConnected) {
       return;
     }
+
+    // No queue to flush - direct μ-law processing
 
     const cancelMessage = {
       type: 'response.cancel',
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(cancelMessage));
       this.logger.debug(`Cancelled response for stream ${streamSid}`);
     } else {
@@ -14030,25 +16171,125 @@ export class RealtimeClientService {
     }
   }
 
+  async switchStream(
+    callSid: string,
+    oldStreamSid: string,
+    newStreamSid: string,
+  ): Promise<void> {
+    const session = this.sessions.get(callSid);
+    if (!session) {
+      this.logger.warn(
+        `No session found for call ${callSid} during stream switch`,
+      );
+      return;
+    }
+
+    this.logger.log(
+      `Switching stream for call ${callSid}: ${oldStreamSid} -> ${newStreamSid}`,
+    );
+
+    // Update the current stream
+    session.currentStreamSid = newStreamSid;
+
+    // Initialize buffer for new stream
+    session.streamAudioBuffers.set(newStreamSid, []);
+
+    // Update stream mapping
+    this.streamToCall.delete(oldStreamSid);
+    this.streamToCall.set(newStreamSid, callSid);
+
+    // Clean up old stream's buffer after a delay (in case of late packets)
+    setTimeout(() => {
+      session.streamAudioBuffers.delete(oldStreamSid);
+    }, 5000);
+  }
+
+  private processBufferedAudio(callSid: string, streamSid: string): void {
+    const session = this.sessions.get(callSid);
+    if (!session || !session.isConnected) {
+      return;
+    }
+
+    const bufferedAudio = session.streamAudioBuffers.get(streamSid) || [];
+    if (bufferedAudio.length > 0) {
+      this.logger.log(
+        `Processing ${bufferedAudio.length} buffered audio chunks for call ${callSid} (stream ${streamSid})`,
+      );
+
+      // Move buffered audio to main buffer for processing
+      session.audioBuffer.push(...bufferedAudio);
+
+      // Clear the stream buffer
+      session.streamAudioBuffers.set(streamSid, []);
+
+      // Process the buffered audio immediately
+      this.processPendingAudio(session);
+    }
+  }
+
+  private processPendingAudio(session: RealtimeSession): void {
+    if (session.audioBuffer.length === 0) {
+      return;
+    }
+
+    // Use the same chunking logic as the regular appendAudio
+    const bytesPerChunk = 1600; // 200ms at 8kHz
+    const totalBytes = session.audioBuffer.reduce(
+      (sum, buf) => sum + buf.length,
+      0,
+    );
+
+    if (totalBytes >= bytesPerChunk) {
+      const combined = Buffer.concat(session.audioBuffer);
+      session.audioBuffer = [];
+
+      const audioBase64 = combined.toString('base64');
+      const audioMessage = {
+        type: 'input_audio_buffer.append',
+        audio: audioBase64,
+      };
+
+      isOpen(session.ws) {
+        session.ws.send(JSON.stringify(audioMessage));
+        this.logger.debug(
+          `Sent ${combined.length} bytes of buffered audio to OpenAI`,
+        );
+      }
+    }
+  }
+
   async close(streamSid: string): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) {
+      return;
+    }
+
+    const session = this.sessions.get(callSid);
     if (!session) {
       return;
     }
 
+    // Only close if this is the final stream for the call
     if (session.ws.readyState === WebSocket.OPEN) {
       session.ws.close();
     }
 
-    this.sessions.delete(streamSid);
-    this.logger.log(`Closed OpenAI session for stream ${streamSid}`);
+    // Clean up all mappings
+    this.sessions.delete(callSid);
+    for (const [sid, cid] of this.streamToCall.entries()) {
+      if (cid === callSid) {
+        this.streamToCall.delete(sid);
+      }
+    }
+
+    this.logger.log(`Closed OpenAI session for call ${callSid}`);
   }
 
   private async handleRealtimeMessage(
-    streamSid: string,
+    callSid: string,
     message: any,
   ): Promise<void> {
-    const session = this.sessions.get(streamSid);
+    const session = this.sessions.get(callSid);
     if (!session) {
       return;
     }
@@ -14071,16 +16312,44 @@ export class RealtimeClientService {
 
         // Check for empty or missing transcript
         if (!transcript || transcript.trim() === '') {
-          this.logger.error(
-            `🎤 EMPTY TRANSCRIPT for stream ${streamSid}! Duration: ${message.usage?.seconds}s. This will cause AI to respond with random context.`,
-          );
           this.logger.warn(
-            `🎤 Empty transcript details: ${JSON.stringify(message, null, 2)}`,
+            `🎤 EMPTY TRANSCRIPT for call ${callSid}! Duration: ${message.usage?.seconds}s. Skipping response to prevent random context.`,
           );
+          // Skip processing empty transcripts to prevent "operator" responses
+          break;
         } else {
           this.logger.log(
             `🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`,
           );
+
+          // Capture human transcript in database
+          try {
+            const prisma = this.coldStartService.getPrismaClient();
+            const call = await prisma.call.findUnique({
+              where: { twilioCallSid: session.callSid },
+              select: { id: true },
+            });
+
+            if (call) {
+              await this.transcriptService.addHumanTranscript(
+                call.id,
+                transcript,
+                new Date(), // startedAt - approximation
+                new Date(), // endedAt - approximation
+              );
+
+              // Check if this transcript indicates resuming from hold
+              await this.checkForHoldResume(
+                call.id,
+                session.callSid,
+                transcript,
+              );
+            }
+          } catch (error) {
+            this.logger.error(
+              `Failed to capture human transcript: ${error.message}`,
+            );
+          }
         }
 
         // Store final transcript
@@ -14144,12 +16413,12 @@ export class RealtimeClientService {
 
       case 'conversation.item.input_audio_transcription.failed':
         this.logger.error(
-          `Transcription failed for stream ${streamSid}: ${message.error}`,
+          `Transcription failed for call ${callSid}: ${message.error}`,
         );
         break;
 
       case 'response.audio.delta':
-        // Handle TTS audio chunks (g711_ulaw format, ready for Twilio)
+        // Handle TTS audio chunks (direct g711_ulaw format, ready for Twilio)
         if (message.delta) {
           // Check if we're in IVR mode - if so, suppress OpenAI responses
           const ivrModeTts = await this.redis.get(
@@ -14165,7 +16434,11 @@ export class RealtimeClientService {
           session.events.emit('tts_chunk', muLawBuffer);
 
           // Handle through TtsPlayerService (no conversion needed)
-          await this.handleTtsChunk(session.callSid, streamSid, muLawBuffer);
+          await this.handleTtsChunk(
+            session.callSid,
+            session.currentStreamSid,
+            muLawBuffer,
+          );
 
           // Removed verbose TTS chunk logging
         }
@@ -14178,19 +16451,85 @@ export class RealtimeClientService {
 
       case 'response.audio_transcript.done':
         // Handle complete text response
+        const aiTranscript = message.transcript;
         this.logger.log(
-          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${message.transcript}"`,
+          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${aiTranscript}"`,
         );
+
+        // Capture AI assistant transcript in database
+        if (aiTranscript) {
+          try {
+            const prisma = this.coldStartService.getPrismaClient();
+            const call = await prisma.call.findUnique({
+              where: { twilioCallSid: callSid },
+              select: { id: true },
+            });
+
+            if (call) {
+              await this.transcriptService.addAssistantTranscript(
+                call.id,
+                aiTranscript,
+                { responseId: message.response_id }, // Store response metadata
+              );
+
+              // Check if AI is acknowledging hold
+              await this.checkForHoldAcknowledgment(
+                call.id,
+                callSid,
+                aiTranscript,
+              );
+            }
+          } catch (error) {
+            this.logger.error(
+              `Failed to capture AI transcript: ${error.message}`,
+            );
+          }
+        }
+
+        // Check if AI is ending the call
+        if (aiTranscript && this.shouldEndCall(aiTranscript)) {
+          this.logger.log(`🔚 AI ending call ${callSid}: "${aiTranscript}"`);
+          // Delay hangup slightly to let the message finish playing
+          setTimeout(async () => {
+            await this.voiceService.hangupCall(session.callSid);
+          }, 2000);
+        }
         break;
 
       case 'error':
         this.logger.error(
           `⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`,
         );
+
+        // Reset response state on error (especially for "conversation_already_has_active_response")
+        if (
+          session &&
+          message.error?.code === 'conversation_already_has_active_response'
+        ) {
+          this.logger.warn(
+            `Resetting response state due to concurrent response error for call ${callSid}`,
+          );
+          session.responseInProgress = false;
+          session.responseId = undefined;
+        }
         break;
 
       case 'response.output_item.added':
+        // Track response ID for state management
+        if (message.response_id && session) {
+          session.responseId = message.response_id;
+        }
+        break;
+
       case 'response.done':
+        // Reset response state when response completes
+        if (session) {
+          session.responseInProgress = false;
+          session.responseId = undefined;
+          this.logger.debug(`Response completed for call ${callSid}`);
+        }
+        break;
+
       case 'conversation.item.created':
       case 'input_audio_buffer.committed':
         // Removed verbose response/conversation logging
@@ -14246,37 +16585,269 @@ export class RealtimeClientService {
     streamSid: string,
     callback: (text: string, confidence?: number) => void,
   ): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('partial', callback);
     }
   }
 
   onFinal(streamSid: string, callback: (text: string) => void): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('final', callback);
     }
   }
 
   onTtsChunk(streamSid: string, callback: (pcm16: Int16Array) => void): void {
-    const session = this.sessions.get(streamSid);
+    const callSid = this.streamToCall.get(streamSid);
+    if (!callSid) return;
+    const session = this.sessions.get(callSid);
     if (session) {
       session.events.on('tts_chunk', callback);
     }
   }
+
+  private shouldEndCall(transcript: string): boolean {
+    const endingPhrases = [
+      'thank you for your time',
+      'have a great day',
+      'thanks for your help',
+      "we don't need",
+      'not interested',
+      'goodbye',
+      'have a nice day',
+      'take care',
+    ];
+
+    const lowerTranscript = transcript.toLowerCase();
+    return endingPhrases.some((phrase) => lowerTranscript.includes(phrase));
+  }
+
+  private async convertPcm16ToMuLaw(pcm16Buffer: Buffer): Promise<Buffer> {
+    try {
+      // PCM16 from OpenAI is 24kHz, 16-bit, mono
+      // Need to downsample to 8kHz and convert to μ-law
+
+      const { spawn } = await import('child_process');
+
+      return new Promise((resolve, reject) => {
+        const ffmpeg = spawn('ffmpeg', [
+          '-f',
+          's16le', // Input format: signed 16-bit little-endian
+          '-ar',
+          '24000', // Input sample rate: 24kHz
+          '-ac',
+          '1', // Input channels: mono
+          '-i',
+          'pipe:0', // Input from stdin
+          '-af',
+          'aresample=8000:filter_size=256:cutoff=0.9', // High quality resampling
+          '-f',
+          'mulaw', // Output format: μ-law
+          '-ar',
+          '8000', // Output sample rate: 8kHz
+          '-ac',
+          '1', // Output channels: mono
+          '-loglevel',
+          'error', // Reduce logging overhead
+          '-hide_banner', // Hide banner for performance
+          'pipe:1', // Output to stdout
+        ]);
+
+        const chunks: Buffer[] = [];
+
+        ffmpeg.stdout.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+
+        ffmpeg.on('close', (code) => {
+          if (code === 0) {
+            resolve(Buffer.concat(chunks));
+          } else {
+            reject(new Error(`ffmpeg exited with code ${code}`));
+          }
+        });
+
+        ffmpeg.on('error', (error) => {
+          reject(error);
+        });
+
+        // Write PCM16 data to ffmpeg
+        ffmpeg.stdin.write(pcm16Buffer);
+        ffmpeg.stdin.end();
+      });
+    } catch (error) {
+      this.logger.error(`Error converting PCM16 to μ-law: ${error.message}`);
+      // Fallback: return original buffer (will cause audio issues but won't crash)
+      return pcm16Buffer;
+    }
+  }
+
+  /**
+   * Check if AI response acknowledges being put on hold
+   */
+  private async checkForHoldAcknowledgment(
+    callId: string,
+    callSid: string,
+    aiTranscript: string,
+  ): Promise<void> {
+    const holdAcknowledgments = [
+      "okay, i'll hold",
+      "i'll hold",
+      "i'll wait",
+      "thank you, i'll hold",
+      "sure, i'll hold",
+      "okay, i'll wait",
+      "alright, i'll hold",
+    ];
+
+    const lowerTranscript = aiTranscript.toLowerCase();
+    const isHoldAcknowledgment = holdAcknowledgments.some((phrase) =>
+      lowerTranscript.includes(phrase),
+    );
+
+    if (isHoldAcknowledgment) {
+      this.logger.log(`🟡 Hold acknowledged by AI: "${aiTranscript}"`);
+
+      // Set hold state in Redis
+      await this.redis.setex(`call:${callSid}:hold`, 1800, 'true'); // 30 minutes
+
+      // Update call status to HOLD
+      await this.callStatusService.markOnHold(
+        callId,
+        'AI acknowledged hold request',
+      );
+
+      // Add system transcript
+      await this.transcriptService.addSystemTranscript(
+        callId,
+        'Put on hold by operator',
+        {
+          holdStartTime: new Date().toISOString(),
+          aiAcknowledgment: aiTranscript,
+        },
+      );
+
+      // Start hold timeout (5 minutes)
+      setTimeout(async () => {
+        const isStillOnHold = await this.redis.get(`call:${callSid}:hold`);
+        if (isStillOnHold) {
+          await this.handleHoldTimeout(callId, callSid);
+        }
+      }, 300000); // 5 minutes
+
+      this.logger.log(`📞 Call ${callId} placed on hold`);
+    }
+  }
+
+  /**
+   * Check if transcript indicates resuming from hold
+   */
+  async checkForHoldResume(
+    callId: string,
+    callSid: string,
+    transcript: string,
+  ): Promise<void> {
+    const isOnHold = await this.redis.get(`call:${callSid}:hold`);
+
+    if (!isOnHold) {
+      return; // Not on hold
+    }
+
+    const resumePhrases = [
+      'hello',
+      'hi',
+      'are you there',
+      'thank you for holding',
+      'thanks for waiting',
+      'sorry for the wait',
+      'can you hear me',
+      'are you still there',
+    ];
+
+    const lowerTranscript = transcript.toLowerCase();
+    const isResumePhrase = resumePhrases.some((phrase) =>
+      lowerTranscript.includes(phrase),
+    );
+
+    if (isResumePhrase) {
+      this.logger.log(`🟢 Resuming from hold: "${transcript}"`);
+
+      // Clear hold state
+      await this.redis.del(`call:${callSid}:hold`);
+
+      // Update call status back to IN_PROGRESS
+      await this.callStatusService.updateStatus(
+        callId,
+        CallStatus.IN_PROGRESS,
+        'Resumed from hold: Human speech detected',
+      );
+
+      // Add system transcript
+      await this.transcriptService.addSystemTranscript(
+        callId,
+        'Resumed from hold',
+        {
+          resumeTrigger: transcript,
+          resumeTime: new Date().toISOString(),
+        },
+      );
+
+      this.logger.log(`📞 Call ${callId} resumed from hold`);
+    }
+  }
+
+  /**
+   * Handle hold timeout
+   */
+  private async handleHoldTimeout(
+    callId: string,
+    callSid: string,
+  ): Promise<void> {
+    this.logger.warn(`⏰ Hold timeout reached for call ${callId}`);
+
+    // Update status to FAILED
+    await this.callStatusService.updateStatus(
+      callId,
+      CallStatus.FAILED,
+      'Hold timeout - exceeded maximum hold duration (5 minutes)',
+    );
+
+    // Add system transcript
+    await this.transcriptService.addSystemTranscript(
+      callId,
+      'Call failed: Exceeded maximum hold duration (5 minutes). Please schedule a callback.',
+      {
+        holdTimeout: true,
+        maxDuration: 300000, // 5 minutes in ms
+      },
+    );
+
+    // Clear hold state
+    await this.redis.del(`call:${callSid}:hold`);
+
+    // Hang up the call
+    await this.voiceService.hangupCall(callSid);
+
+    this.logger.log(`📞 Call ${callId} ended due to hold timeout`);
+  }
 }
 
 ```
-
 
 ## File: ./src/voice/voice.service.ts
 
 ```
 import { Injectable, Logger } from '@nestjs/common';
 import * as twilio from 'twilio';
+import { CallStatus } from '@prisma/client';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { CallStatusService } from './services/call-status.service';
 
 @Injectable()
 export class VoiceService {
@@ -14286,6 +16857,7 @@ export class VoiceService {
   constructor(
     private readonly coldStartService: ColdStartService,
     private readonly redis: RedisService,
+    private readonly callStatusService: CallStatusService,
   ) {
     this.twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
@@ -14293,7 +16865,7 @@ export class VoiceService {
     );
   }
 
-  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] }): Promise<string> {
+  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] } | string): Promise<string> {
     const publicUrl =
       process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`;
 
@@ -14308,33 +16880,45 @@ export class VoiceService {
         to,
         from: process.env.TWILIO_PHONE_NUMBER!,
         url: `${publicUrl}/voice/answer`,
+        statusCallback: `${publicUrl}/voice/status`,
+        statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
         machineDetection: 'Disable',
       });
 
       const prisma = this.coldStartService.getPrismaClient();
+
+      // Normalize goal format for database storage
+      const goalData = ivrGoal ? (
+        typeof ivrGoal === 'string'
+          ? { target: ivrGoal, synonyms: [] }
+          : { target: ivrGoal.target, synonyms: ivrGoal.synonyms || [] }
+      ) : null;
+
       const callRecord = await prisma.call.create({
         data: {
           twilioCallSid: call.sid,
           from,
           to,
           businessName,
-          status: 'initiated',
-          answeredAt: new Date(),
+          status: CallStatus.QUEUED,
+          goal: goalData || undefined,
         },
       });
 
-      // Store IVR goal if provided
-      if (ivrGoal) {
-        const goalWithDefaults = {
-          target: ivrGoal.target,
-          synonyms: ivrGoal.synonyms || [],
-        };
+      // Initialize status history
+      await this.callStatusService.initializeCallStatus(
+        callRecord.id,
+        'Call created and queued'
+      );
+
+      // Store IVR goal in Redis for real-time access (in addition to database)
+      if (goalData) {
         await this.redis.setex(
           `call:${call.sid}:ivr:goal`,
           7200, // 2 hours
-          JSON.stringify(goalWithDefaults),
+          JSON.stringify(goalData),
         );
-        this.logger.log(`Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalWithDefaults)}`);
+        this.logger.log(`Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalData)}`);
       }
 
       this.logger.log(`Call initiated: ${call.sid}, DB ID: ${callRecord.id}`);
@@ -14347,7 +16931,7 @@ export class VoiceService {
 
   async getHospitalFromCall(callSid: string): Promise<string | undefined> {
     if (!callSid) return undefined;
-    
+
     try {
       const prisma = this.coldStartService.getPrismaClient();
       const call = await prisma.call.findFirst({
@@ -14359,7 +16943,7 @@ export class VoiceService {
         },
       });
 
-      return call?.businessName === 'Unknown' ? undefined : call?.businessName;
+      return !call || call.businessName === 'Unknown' || call.businessName === null ? undefined : call.businessName;
     } catch (error) {
       this.logger.error('Failed to get hospital from call:', error);
       return undefined;
@@ -14379,19 +16963,32 @@ export class VoiceService {
     //eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return twiml.toString();
   }
+
+  async hangupCall(callSid: string): Promise<boolean> {
+    try {
+      this.logger.log(`Hanging up call ${callSid}`);
+      await this.twilioClient.calls(callSid).update({ status: 'completed' });
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to hang up call ${callSid}: ${error.message}`);
+      return false;
+    }
+  }
 }
 
 ```
 
-
 ## File: ./src/voice/voice.controller.ts
 
 ```
-import { Body, Controller, Get, Logger, Post, Res, Param } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Post, Res, Param, Query } from '@nestjs/common';
 import { Response } from 'express';
+import { CallStatus } from '@prisma/client';
 import { VoiceService } from './voice.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { ColdStartService } from './cold-start.service';
+import { CallStatusService } from './services/call-status.service';
+import { TranscriptService } from './services/transcript.service';
 
 @Controller()
 export class VoiceController {
@@ -14401,6 +16998,8 @@ export class VoiceController {
     private readonly voiceService: VoiceService,
     private readonly ivrOrchestrator: IvrOrchestratorService,
     private readonly coldStartService: ColdStartService,
+    private readonly callStatusService: CallStatusService,
+    private readonly transcriptService: TranscriptService,
   ) {}
 
   @Get('healthz')
@@ -14412,10 +17011,10 @@ export class VoiceController {
   }
 
   @Post('calls/start')
-  async startCall(@Body() body: { 
-    to: string; 
+  async startCall(@Body() body: {
+    to: string;
     hospital?: string;
-    ivrGoal?: { target: string; synonyms?: string[] };
+    ivrGoal?: { target: string; synonyms?: string[] } | string;
   }) {
     const { to, hospital, ivrGoal } = body;
     this.logger.log(`Starting outbound call to ${to}`);
@@ -14432,7 +17031,7 @@ export class VoiceController {
 
     // Get hospital name from call record using CallSid
     const hospital = await this.voiceService.getHospitalFromCall(body.CallSid);
-    
+
     const twiml = this.voiceService.generateAnswerTwiML(hospital);
     const twimlReturnedAt = new Date().toISOString();
     this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
@@ -14441,21 +17040,44 @@ export class VoiceController {
     res.send(twiml);
   }
 
+  @Post('voice/status')
+  async handleTwilioStatusCallback(@Body() body: any, @Res() res: Response) {
+    const { CallSid, CallStatus: twilioStatus, CallDuration, ErrorCode, ErrorMessage } = body;
+
+    this.logger.log(`Twilio status callback: ${CallSid} = ${twilioStatus}`);
+
+    if (ErrorCode) {
+      this.logger.error(`Twilio error for call ${CallSid}: ${ErrorCode} - ${ErrorMessage}`);
+    }
+
+    // Handle status update via CallStatusService
+    const reason = ErrorCode
+      ? `Error ${ErrorCode}: ${ErrorMessage}`
+      : twilioStatus === 'completed' && CallDuration
+        ? `Call completed (${CallDuration}s)`
+        : undefined;
+
+    await this.callStatusService.handleTwilioStatusUpdate(CallSid, twilioStatus, reason);
+
+    // Twilio expects 200 OK response
+    res.status(200).send('OK');
+  }
+
   // Test endpoints for IVR functionality
   @Post('test/ivr/simulate-transcript')
-  async simulateTranscript(@Body() body: { 
-    callSid: string; 
-    text: string; 
+  async simulateTranscript(@Body() body: {
+    callSid: string;
+    text: string;
     type?: 'final' | 'partial';
   }) {
     const { callSid, text, type = 'final' } = body;
-    
+
     // Get or create a call record
     const prisma = this.coldStartService.getPrismaClient();
     let call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
     });
-    
+
     if (!call) {
       call = await prisma.call.create({
         data: {
@@ -14463,10 +17085,13 @@ export class VoiceController {
           from: '+1234567890',
           to: '+0987654321',
           businessName: 'Test Hospital',
-          status: 'in-progress',
-          answeredAt: new Date(),
+          status: CallStatus.IN_PROGRESS,
         },
       });
+
+      // Initialize status history for test call
+      await this.callStatusService.initializeCallStatus(call.id, 'Test call created');
+      await this.callStatusService.markInProgress(call.id, 'Test simulation started');
     }
 
     // Simulate ASR transcript
@@ -14476,43 +17101,46 @@ export class VoiceController {
       await this.ivrOrchestrator.handleAsrPartial(callSid, call.id, text);
     }
 
-    return { 
-      success: true, 
+    return {
+      success: true,
       message: `Simulated ${type} transcript: "${text}"`,
-      callId: call.id 
+      callId: call.id
     };
   }
 
   @Post('test/ivr/simulate-dtmf')
   async simulateDtmf(@Body() body: { callSid: string; digit: string; }) {
     const { callSid, digit } = body;
-    
+
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
     });
-    
+
     if (!call) {
       return { error: 'Call not found' };
     }
 
     await this.ivrOrchestrator.handleDtmfInbound(callSid, call.id, digit);
-    
-    return { 
-      success: true, 
-      message: `Simulated DTMF: "${digit}"` 
+
+    return {
+      success: true,
+      message: `Simulated DTMF: "${digit}"`
     };
   }
 
   @Get('test/ivr/status/:callSid')
   async getIvrStatus(@Param('callSid') callSid: string) {
-    
+
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
-      include: { ivrSteps: { orderBy: { seq: 'asc' } } },
+      include: {
+        ivrSteps: { orderBy: { seq: 'asc' } },
+        statusHistory: { orderBy: { createdAt: 'asc' } }
+      },
     });
-    
+
     if (!call) {
       return { error: 'Call not found' };
     }
@@ -14523,15 +17151,137 @@ export class VoiceController {
         twilioCallSid: call.twilioCallSid,
         status: call.status,
         businessName: call.businessName,
+        goal: call.goal,
+        endedReason: call.endedReason,
+        answeredAt: call.answeredAt,
+        endedAt: call.endedAt,
       },
+      statusHistory: call.statusHistory,
       ivrSteps: call.ivrSteps,
       totalSteps: call.ivrSteps.length,
     };
   }
+
+  // New API endpoints for call status management
+  @Get('calls/:callId/status')
+  async getCallStatus(@Param('callId') callId: string) {
+    const status = await this.callStatusService.getCurrentStatus(callId);
+
+    if (!status) {
+      return { error: 'Call not found' };
+    }
+
+    return { callId, status };
+  }
+
+  @Get('calls/:callId/history')
+  async getCallHistory(@Param('callId') callId: string) {
+    const history = await this.callStatusService.getStatusHistory(callId);
+
+    if (!history) {
+      return { error: 'Call not found' };
+    }
+
+    return history;
+  }
+
+  @Get('calls')
+  async getCalls(
+    @Query('status') status?: CallStatus,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const parsedLimit = limit ? parseInt(limit, 10) : 50;
+    const parsedOffset = offset ? parseInt(offset, 10) : 0;
+
+    if (status) {
+      const calls = await this.callStatusService.getCallsByStatus(
+        status,
+        parsedLimit,
+        parsedOffset
+      );
+      return { calls, total: calls.length, status, limit: parsedLimit, offset: parsedOffset };
+    }
+
+    // If no status filter, get all calls from database
+    const prisma = this.coldStartService.getPrismaClient();
+    const calls = await prisma.call.findMany({
+      select: {
+        id: true,
+        status: true,
+        twilioCallSid: true,
+        from: true,
+        to: true,
+        businessName: true,
+        goal: true,
+        contacts: true,
+        endedReason: true,
+        answeredAt: true,
+        endedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: parsedLimit,
+      skip: parsedOffset,
+    });
+
+    return { calls, total: calls.length, limit: parsedLimit, offset: parsedOffset };
+  }
+
+  @Get('calls/:callId/transcript')
+  async getCallTranscript(@Param('callId') callId: string) {
+    try {
+      const transcript = await this.transcriptService.getCallTranscript(callId);
+      return transcript;
+    } catch (error) {
+      this.logger.error(`Failed to get transcript for call ${callId}:`, error);
+      return { error: 'Call not found or transcript unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/transcript/formatted')
+  async getFormattedTranscript(@Param('callId') callId: string) {
+    try {
+      const formatted = await this.transcriptService.getFormattedTranscript(callId);
+      return { callId, transcript: formatted };
+    } catch (error) {
+      this.logger.error(`Failed to get formatted transcript for call ${callId}:`, error);
+      return { error: 'Call not found or transcript unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/stats')
+  async getCallStatistics(@Param('callId') callId: string) {
+    try {
+      const stats = await this.transcriptService.getCallStatistics(callId);
+      return { callId, ...stats };
+    } catch (error) {
+      this.logger.error(`Failed to get call statistics for ${callId}:`, error);
+      return { error: 'Call not found or statistics unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/contacts')
+  async getCallContacts(@Param('callId') callId: string) {
+    try {
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findUnique({
+        where: { id: callId },
+        select: { contacts: true },
+      });
+
+      if (!call) {
+        return { error: 'Call not found' };
+      }
+
+      return { callId, contacts: call.contacts || null };
+    } catch (error) {
+      this.logger.error(`Failed to get contacts for call ${callId}:`, error);
+      return { error: 'Call not found or contacts unavailable' };
+    }
+  }
 }
-
 ```
-
 
 ## File: ./src/voice/voice.service.spec.ts
 
@@ -14651,7 +17401,6 @@ describe('VoiceService', () => {
 
 ```
 
-
 ## File: ./src/voice/voice.controller.spec.ts
 
 ```
@@ -14698,7 +17447,6 @@ describe('VoiceController', () => {
 
 ```
 
-
 ## File: ./src/voice/tts-player.service.ts
 
 ```
@@ -14743,7 +17491,7 @@ export class TtsPlayerService {
 
     this.playerLoops.set(streamSid, loop);
 
-    this.logger.log(`Starting TTS player loop for stream ${streamSid}`);
+    this.logger.debug(`Starting TTS player loop for stream ${streamSid}`);
 
     // Subscribe to command channel for barge-in and other commands
     await this.redis.subscribe(`call:${callSid}:cmd`, (channel, message) => {
@@ -14821,7 +17569,7 @@ export class TtsPlayerService {
       return;
     }
 
-    this.logger.log(`Clearing audio for stream ${streamSid}`);
+    this.logger.debug(`Clearing audio for stream ${streamSid}`);
 
     // Send clear event to Twilio
     const clearMessage: TwilioClearEvent = {
@@ -14855,7 +17603,7 @@ export class TtsPlayerService {
       return;
     }
 
-    this.logger.log(`Stopping TTS player loop for stream ${streamSid}`);
+    this.logger.debug(`Stopping TTS player loop for stream ${streamSid}`);
 
     loop.isRunning = false;
 
@@ -14869,6 +17617,20 @@ export class TtsPlayerService {
     });
 
     this.playerLoops.delete(streamSid);
+  }
+
+  // Stop all loops for a specific call (useful during stream switches)
+  stopLoopsForCall(callSid: string): void {
+    let stoppedCount = 0;
+    for (const [streamSid, loop] of this.playerLoops.entries()) {
+      if (loop.callSid === callSid) {
+        this.stopLoop(streamSid);
+        stoppedCount++;
+      }
+    }
+    if (stoppedCount > 0) {
+      this.logger.log(`Stopped ${stoppedCount} TTS player loop(s) for call ${callSid}`);
+    }
   }
 
   // Utility to check if a stream is actively playing
@@ -14903,7 +17665,6 @@ export class TtsPlayerService {
 }
 
 ```
-
 
 ## File: ./src/voice/audio-utils.spec.ts
 
@@ -15132,7 +17893,6 @@ describe('AudioUtils', () => {
 
 ```
 
-
 ## File: ./src/voice/interfaces/twilio.interfaces.ts
 
 ```
@@ -15206,7 +17966,6 @@ export type TwilioOutboundEvent =
 
 ```
 
-
 ## File: ./src/voice/cold-start.service.ts
 
 ```
@@ -15274,11 +18033,10 @@ export class ColdStartService implements OnModuleInit, OnModuleDestroy {
 
 ```
 
-
 ## File: ./src/scripts/seed.ts
 
 ```
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, CallStatus, SpeakerRole } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -15290,27 +18048,43 @@ async function main() {
       twilioCallSid: 'CA' + Math.random().toString(36).substring(2, 15),
       from: '+15551234567',
       to: '+15559876543',
-      status: 'completed',
+      status: CallStatus.COMPLETED,
       answeredAt: new Date(Date.now() - 3600000),
       endedAt: new Date(),
       duration: 3600,
-      transcripts: {
+      transcriptTurns: {
         create: [
           {
-            role: 'user',
-            content: 'Hello, how can I help you?',
-            timestamp: new Date(Date.now() - 3500000),
+            seq: 1,
+            role: SpeakerRole.HUMAN,
+            text: 'Hello, I need help with my order',
+            startedAt: new Date(Date.now() - 3500000),
+            endedAt: new Date(Date.now() - 3480000),
           },
           {
-            role: 'assistant',
-            content: 'I need help with my order',
-            timestamp: new Date(Date.now() - 3400000),
+            seq: 2,
+            role: SpeakerRole.ASSISTANT,
+            text: 'I can help you with that. What seems to be the issue?',
+            startedAt: new Date(Date.now() - 3470000),
+            endedAt: new Date(Date.now() - 3450000),
+          },
+          {
+            seq: 3,
+            role: SpeakerRole.IVR,
+            text: 'For billing inquiries, press 1. For technical support, press 2.',
+            meta: { source: 'prompt_capture' },
+          },
+          {
+            seq: 4,
+            role: SpeakerRole.SYSTEM,
+            text: 'Call transferred to billing department',
+            meta: { transferType: 'billing', department: 'billing' },
           },
         ],
       },
     },
     include: {
-      transcripts: true,
+      transcriptTurns: true,
     },
   });
 
@@ -15331,20 +18105,52 @@ main()
 
 ```
 
-
 ## File: ./src/main.ts
 
 ```
-import { Logger } from '@nestjs/common';
+import { Logger, LogLevel } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
+  // Configure log level based on environment variable
+  const logLevel = (process.env.LOG_LEVEL || 'info').toLowerCase();
+  let logLevels: LogLevel[];
+
+  switch (logLevel) {
+    case 'debug':
+      logLevels = ['error', 'warn', 'log', 'debug', 'verbose'];
+      break;
+    case 'verbose':
+      logLevels = ['error', 'warn', 'log', 'verbose'];
+      break;
+    case 'warn':
+      logLevels = ['error', 'warn'];
+      break;
+    case 'error':
+      logLevels = ['error'];
+      break;
+    default: // 'info'
+      logLevels = ['error', 'warn', 'log'];
+  }
+
   const logger = new Logger('Bootstrap');
   logger.log('Starting backend...');
+  logger.log(`Log level set to: ${logLevel} (${logLevels.join(', ')})`);
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    logger: logLevels,
+  });
+
+  // Enable CORS for frontend development
+  app.enableCors({
+    origin: ['http://localhost:3001', 'http://localhost:3000'],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
+
   app.useWebSocketAdapter(new WsAdapter(app));
   await app.listen(process.env.PORT ?? 3000);
   const url = await app.getUrl();
@@ -15358,7 +18164,6 @@ bootstrap();
 
 ```
 
-
 ## File: ./src/conv-engine/ivr.ts
 
 ```
@@ -15369,7 +18174,7 @@ export interface Goal {
 
 export type IvrState =
   | { type: 'Idle' }
-  | { type: 'ListeningPrompt'; acc: string; startedAt: number }
+  | { type: 'ListeningPrompt'; acc: string; startedAt: number; lastHeardAt: number }
   | { type: 'Deciding'; promptText: string }
   | { type: 'SendingDTMF'; digits: string }
   | { type: 'WaitingPrompt'; until: number }
@@ -15393,9 +18198,9 @@ export type IvrEffect =
   | { do: 'logStep'; step: any }
   | { do: 'setMode'; mode: 'on' | 'off' };
 
-const PROMPT_SILENCE_TIMEOUT_MS = 500;
-const WAIT_AFTER_DTMF_MS = 800;
-const WAIT_AFTER_SPEAK_MS = 500;
+export const PROMPT_SILENCE_TIMEOUT_MS = 500;
+export const WAIT_AFTER_DTMF_MS = 800;
+export const WAIT_AFTER_SPEAK_MS = 500;
 const MAX_PROMPT_LENGTH = 1000;
 
 function detectIvrCues(text: string): boolean {
@@ -15419,15 +18224,13 @@ function detectIvrCues(text: string): boolean {
 
 function detectHumanGreeting(text: string): boolean {
   const humanPatterns = [
-    /^(hello|hi|hey|good\s+(morning|afternoon|evening))/i,
-    /this is\s+\w+/i,
-    /you'?re speaking with/i,
-    /how (can|may) I (help|assist)/i,
-    /thank you for calling/i,
+    /^(hello|hi|hey|good\s+(morning|afternoon|evening))\b/i,
+    /\b(this is|you'?re speaking with)\b/i,
+    /\bhow (can|may) I (help|assist)\b/i,
   ];
-  
+
   const hasMenuConstructs = /press\s+\d|say\s+\w+|for\s+\w+\s+press/i.test(text);
-  
+
   return !hasMenuConstructs && humanPatterns.some(pattern => pattern.test(text));
 }
 
@@ -15445,7 +18248,7 @@ export function reduce(
         effects.push({ do: 'setMode', mode: 'on' });
         effects.push({ do: 'capturePrompt', text: event.text });
         return {
-          state: { type: 'ListeningPrompt', acc: event.text, startedAt: now },
+          state: { type: 'ListeningPrompt', acc: event.text, startedAt: now, lastHeardAt: now },
           effects,
         };
       }
@@ -15470,14 +18273,14 @@ export function reduce(
           };
         }
         return {
-          state: { ...state, acc: newAcc.trim() },
+          state: { ...state, acc: newAcc.trim(), lastHeardAt: now },
           effects,
         };
       }
 
       if (event.kind === 'asr.final') {
         const newAcc = state.acc + ' ' + event.text;
-        
+
         if (detectHumanGreeting(newAcc)) {
           effects.push({ do: 'setMode', mode: 'off' });
           effects.push({ do: 'logStep', step: { inputType: 'system', inputValue: 'human_detected' } });
@@ -15488,12 +18291,12 @@ export function reduce(
         }
 
         return {
-          state: { ...state, acc: newAcc.trim(), startedAt: now },
+          state: { ...state, acc: newAcc.trim(), lastHeardAt: now },
           effects,
         };
       }
 
-      if (event.kind === 'timeout' && now - state.startedAt >= PROMPT_SILENCE_TIMEOUT_MS) {
+      if (event.kind === 'timeout' && now - state.lastHeardAt >= PROMPT_SILENCE_TIMEOUT_MS) {
         if (state.acc.trim()) {
           return {
             state: { type: 'Deciding', promptText: state.acc },
@@ -15546,7 +18349,7 @@ export function reduce(
       }
 
       return {
-        state: { type: 'ListeningPrompt', acc: '', startedAt: now },
+        state: { type: 'ListeningPrompt', acc: '', startedAt: now, lastHeardAt: now },
         effects,
       };
 
@@ -15562,7 +18365,7 @@ export function reduce(
     case 'WaitingPrompt':
       if (event.kind === 'timeout' && now >= state.until) {
         return {
-          state: { type: 'ListeningPrompt', acc: '', startedAt: now },
+          state: { type: 'ListeningPrompt', acc: '', startedAt: now, lastHeardAt: now },
           effects,
         };
       }
@@ -15598,7 +18401,6 @@ export function isHumanDetected(text: string): boolean {
   return detectHumanGreeting(text);
 }
 ```
-
 
 ## File: ./src/conv-engine/ivr-matcher.ts
 
@@ -15755,7 +18557,7 @@ const SPEECH_RULES: Rule[] = [
 const ALL_RULES = [...DTMF_RULES, ...SPEECH_RULES];
 
 function calculateGoalScore(rule: Rule, goal?: Goal): number {
-  if (!goal || !rule.departmentKeywords) return 0.5;
+  if (!goal || !rule.departmentKeywords?.length) return 0.2;
 
   const targetLower = goal.target.toLowerCase();
   const allSynonyms = [goal.target, ...goal.synonyms].map(s => s.toLowerCase());
@@ -15764,7 +18566,7 @@ function calculateGoalScore(rule: Rule, goal?: Goal): number {
     return 0.9;
   }
 
-  if (rule.departmentKeywords.some(kw => 
+  if (rule.departmentKeywords.some(kw =>
     allSynonyms.some(syn => syn.includes(kw) || kw.includes(syn))
   )) {
     return 0.7;
@@ -15779,7 +18581,7 @@ function calculateGoalScore(rule: Rule, goal?: Goal): number {
   );
 
   if (hasRelatedWord) {
-    return 0.6;
+    return 0.55;
   }
 
   return 0.3;
@@ -15793,7 +18595,7 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
     if (match) {
       const goalScore = calculateGoalScore(rule, goal);
       const value = rule.extractValue(match);
-      
+
       matches.push({
         action: rule.action,
         value,
@@ -15812,9 +18614,9 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
   const best = matches[0];
 
   // Lower threshold when no goal, or accept higher scores with goal
-  if (goal && best.score < 0.35) {
+  if (goal && best.score < 0.5) {
     return { action: null, score: best.score };
-  } else if (!goal && best.score < 0.4) {
+  } else if (!goal && best.score < 0.6) {
     return { action: null, score: best.score };
   }
 
@@ -15828,25 +18630,25 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
 
 export function matchPrompt(promptText: string, goal?: Goal): MatchResult {
   const normalizedText = promptText.replace(/\s+/g, ' ').trim();
-  
+
   // First try matching the full text
   const fullMatch = findBestMatch(normalizedText, goal);
-  if (fullMatch.action && fullMatch.score >= 0.4) {
+  if (fullMatch.action && fullMatch.score >= 0.6) {
     return fullMatch;
   }
-  
+
   // Then try individual sentences
   const sentences = normalizedText.split(/[.!?]+/).filter(s => s.trim());
-  
+
   let bestMatch: MatchResult = { action: null, score: 0 };
-  
+
   for (const sentence of sentences) {
     const match = findBestMatch(sentence, goal);
     if (match.score > bestMatch.score) {
       bestMatch = match;
     }
   }
-  
+
   // Also try comma-separated parts for multi-option prompts
   const parts = normalizedText.split(/,/).filter(s => s.trim());
   for (const part of parts) {
@@ -15855,7 +18657,7 @@ export function matchPrompt(promptText: string, goal?: Goal): MatchResult {
       bestMatch = match;
     }
   }
-  
+
   return bestMatch;
 }
 
@@ -15870,7 +18672,6 @@ export function buildDigits(options: {
   return `${waits}${digits}${suffix}`;
 }
 ```
-
 
 ## File: ./src/conv-engine/index.ts
 
@@ -15890,8 +18691,7 @@ export function updateConversationState(callSid: string, update: any): string {
 
 ```
 
-
-## File: ./src/conv-engine/__tests__/ivr-matcher.spec.ts
+## File: ./src/conv-engine/**tests**/ivr-matcher.spec.ts
 
 ```
 import { matchPrompt, buildDigits } from '../ivr-matcher';
@@ -15939,7 +18739,7 @@ describe('IVR Matcher', () => {
         let result = matchPrompt('Press pound to continue');
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w#');
-        
+
         result = matchPrompt('Press star to go back');
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w*');
@@ -15972,9 +18772,9 @@ describe('IVR Matcher', () => {
       it('should prefer matches aligned with goal', () => {
         const prompt = 'Press 1 for sales, press 2 for billing, press 3 for support';
         const goal: Goal = { target: 'billing', synonyms: ['accounts', 'payment'] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w2');
         expect(result.score).toBeGreaterThan(0.5);
@@ -15983,36 +18783,36 @@ describe('IVR Matcher', () => {
       it('should score exact goal matches highest', () => {
         const prompt = 'For billing press 2';
         const goal: Goal = { target: 'billing', synonyms: [] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeGreaterThanOrEqual(0.9);
       });
 
       it('should score synonym matches well', () => {
         const prompt = 'For accounts payable press 2';
         const goal: Goal = { target: 'billing', synonyms: ['accounts payable', 'payments'] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeGreaterThanOrEqual(0.7);
       });
 
       it('should score unrelated matches low', () => {
         const prompt = 'For technical support press 4';
         const goal: Goal = { target: 'billing', synonyms: ['payment'] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeLessThan(0.5);
       });
 
       it('should not match when score too low with goal', () => {
         const prompt = 'Press 1 for emergency';
         const goal: Goal = { target: 'billing', synonyms: [] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         // Should match but with low score due to goal mismatch
         if (result.action) {
           expect(result.score).toBeLessThan(0.5);
@@ -16023,18 +18823,18 @@ describe('IVR Matcher', () => {
     describe('Complex prompt handling', () => {
       it('should handle multi-sentence prompts', () => {
         const prompt = 'Welcome to our system. Press 1 for sales. Press 2 for support.';
-        
+
         const result = matchPrompt(prompt);
-        
+
         expect(result.action).toBe('DTMF');
         expect(['w1', 'w2']).toContain(result.value);
       });
 
       it('should handle prompts with both DTMF and speech options', () => {
         const prompt = 'Press 1 or say sales for the sales department';
-        
+
         const result = matchPrompt(prompt);
-        
+
         // Should prefer DTMF
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w1');
@@ -16042,9 +18842,9 @@ describe('IVR Matcher', () => {
 
       it('should normalize whitespace in prompts', () => {
         const prompt = '  Press    1    for     sales  ';
-        
+
         const result = matchPrompt(prompt);
-        
+
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w1');
       });
@@ -16053,14 +18853,14 @@ describe('IVR Matcher', () => {
     describe('No match scenarios', () => {
       it('should return null action for non-IVR text', () => {
         const result = matchPrompt('Hello, how can I help you today?');
-        
+
         expect(result.action).toBeNull();
         expect(result.score).toBe(0);
       });
 
       it('should return null for greeting text', () => {
         const result = matchPrompt('Thank you for calling ACME Corporation');
-        
+
         expect(result.action).toBeNull();
       });
     });
@@ -16095,8 +18895,7 @@ describe('IVR Matcher', () => {
 });
 ```
 
-
-## File: ./src/conv-engine/__tests__/ivr.spec.ts
+## File: ./src/conv-engine/**tests**/ivr.spec.ts
 
 ```
 import { reduce, getInitialState, shouldEnterIvrMode, isHumanDetected, IvrState, IvrEvent, Goal } from '../ivr';
@@ -16136,60 +18935,60 @@ describe('IVR State Machine', () => {
     it('should transition from Idle to ListeningPrompt on IVR detection', () => {
       const state: IvrState = { type: 'Idle' };
       const event: IvrEvent = { kind: 'asr.final', text: 'Press 1 for sales, press 2 for support' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('ListeningPrompt');
       expect(result.effects).toContainEqual({ do: 'setMode', mode: 'on' });
-      expect(result.effects).toContainEqual({ 
-        do: 'capturePrompt', 
-        text: 'Press 1 for sales, press 2 for support' 
+      expect(result.effects).toContainEqual({
+        do: 'capturePrompt',
+        text: 'Press 1 for sales, press 2 for support'
       });
     });
 
     it('should accumulate partial text in ListeningPrompt', () => {
-      const state: IvrState = { 
-        type: 'ListeningPrompt', 
-        acc: 'Press 1 for sales', 
-        startedAt: Date.now() 
+      const state: IvrState = {
+        type: 'ListeningPrompt',
+        acc: 'Press 1 for sales',
+        startedAt: Date.now()
       };
       const event: IvrEvent = { kind: 'asr.partial', text: 'press 2 for support' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('ListeningPrompt');
       expect((result.state as any).acc).toBe('Press 1 for sales press 2 for support');
     });
 
     it('should transition to Deciding on timeout after silence', () => {
-      const state: IvrState = { 
-        type: 'ListeningPrompt', 
-        acc: 'Press 1 for sales', 
+      const state: IvrState = {
+        type: 'ListeningPrompt',
+        acc: 'Press 1 for sales',
         startedAt: Date.now() - 1000 // 1 second ago
       };
       const event: IvrEvent = { kind: 'timeout' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('Deciding');
       expect((result.state as any).promptText).toBe('Press 1 for sales');
     });
 
     it('should transition to SendingDTMF when matching DTMF rule', () => {
-      const state: IvrState = { 
-        type: 'Deciding', 
-        promptText: 'For billing press 3' 
+      const state: IvrState = {
+        type: 'Deciding',
+        promptText: 'For billing press 3'
       };
       const goal: Goal = { target: 'billing', synonyms: ['accounts', 'payment'] };
-      
+
       const result = reduce(state, { kind: 'timeout' }, goal);
-      
+
       expect(result.state.type).toBe('SendingDTMF');
       expect((result.state as any).digits).toMatch(/w3/);
       expect(result.effects).toContainEqual(
-        expect.objectContaining({ 
-          do: 'sendDTMF', 
-          digits: expect.stringMatching(/w3/) 
+        expect.objectContaining({
+          do: 'sendDTMF',
+          digits: expect.stringMatching(/w3/)
         })
       );
     });
@@ -16197,91 +18996,91 @@ describe('IVR State Machine', () => {
     it('should transition to WaitingPrompt after stream restart', () => {
       const state: IvrState = { type: 'SendingDTMF', digits: 'w3' };
       const event: IvrEvent = { kind: 'stream.restarted', streamSid: 'new-sid' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('WaitingPrompt');
       expect((result.state as any).until).toBeGreaterThan(Date.now());
     });
 
     it('should return to ListeningPrompt after waiting', () => {
-      const state: IvrState = { 
-        type: 'WaitingPrompt', 
+      const state: IvrState = {
+        type: 'WaitingPrompt',
         until: Date.now() - 100 // past the wait time
       };
       const event: IvrEvent = { kind: 'timeout' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('ListeningPrompt');
     });
 
     it('should transition to Speaking when matching speech rule', () => {
-      const state: IvrState = { 
-        type: 'Deciding', 
-        promptText: 'Say operator to speak with someone' 
+      const state: IvrState = {
+        type: 'Deciding',
+        promptText: 'Say operator to speak with someone'
       };
       const goal: Goal = { target: 'operator', synonyms: ['agent', 'representative'] };
-      
+
       const result = reduce(state, { kind: 'timeout' }, goal);
-      
+
       expect(result.state.type).toBe('Speaking');
       expect((result.state as any).text).toBe('operator');
       expect(result.effects).toContainEqual({ do: 'speak', text: 'operator' });
     });
 
     it('should transition to Done on human detection', () => {
-      const state: IvrState = { 
-        type: 'ListeningPrompt', 
-        acc: '', 
-        startedAt: Date.now() 
+      const state: IvrState = {
+        type: 'ListeningPrompt',
+        acc: '',
+        startedAt: Date.now()
       };
       const event: IvrEvent = { kind: 'human.detected' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('Done');
       expect((result.state as any).reason).toBe('human_detected');
       expect(result.effects).toContainEqual({ do: 'setMode', mode: 'off' });
     });
 
     it('should detect human in final ASR and transition to Done', () => {
-      const state: IvrState = { 
-        type: 'ListeningPrompt', 
-        acc: '', 
-        startedAt: Date.now() 
+      const state: IvrState = {
+        type: 'ListeningPrompt',
+        acc: '',
+        startedAt: Date.now()
       };
-      const event: IvrEvent = { 
-        kind: 'asr.final', 
-        text: 'Hello, this is Sarah from billing, how can I help you?' 
+      const event: IvrEvent = {
+        kind: 'asr.final',
+        text: 'Hello, this is Sarah from billing, how can I help you?'
       };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('Done');
       expect((result.state as any).reason).toBe('human_detected');
     });
 
     it('should handle long prompts by truncating', () => {
       const longText = 'a'.repeat(500);
-      const state: IvrState = { 
-        type: 'ListeningPrompt', 
-        acc: 'b'.repeat(600), 
-        startedAt: Date.now() 
+      const state: IvrState = {
+        type: 'ListeningPrompt',
+        acc: 'b'.repeat(600),
+        startedAt: Date.now()
       };
       const event: IvrEvent = { kind: 'asr.partial', text: longText };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('Deciding');
     });
 
     it('should remain in Done state', () => {
       const state: IvrState = { type: 'Done' };
       const event: IvrEvent = { kind: 'asr.final', text: 'anything' };
-      
+
       const result = reduce(state, event);
-      
+
       expect(result.state.type).toBe('Done');
       expect(result.effects).toHaveLength(0);
     });
@@ -16289,14 +19088,14 @@ describe('IVR State Machine', () => {
 
   describe('Effect Generation', () => {
     it('should generate logStep effect with correct data', () => {
-      const state: IvrState = { 
-        type: 'Deciding', 
-        promptText: 'For billing press 3' 
+      const state: IvrState = {
+        type: 'Deciding',
+        promptText: 'For billing press 3'
       };
       const goal: Goal = { target: 'billing', synonyms: [] };
-      
+
       const result = reduce(state, { kind: 'timeout' }, goal);
-      
+
       const logEffect = result.effects.find(e => e.do === 'logStep');
       expect(logEffect).toBeDefined();
       expect(logEffect?.step).toMatchObject({
@@ -16309,13 +19108,13 @@ describe('IVR State Machine', () => {
     });
 
     it('should not generate effects when no match found', () => {
-      const state: IvrState = { 
-        type: 'Deciding', 
-        promptText: 'Welcome to our company' 
+      const state: IvrState = {
+        type: 'Deciding',
+        promptText: 'Welcome to our company'
       };
-      
+
       const result = reduce(state, { kind: 'timeout' });
-      
+
       expect(result.state.type).toBe('ListeningPrompt');
       expect(result.effects).toHaveLength(0);
     });
@@ -16330,7 +19129,6 @@ describe('IVR State Machine', () => {
 });
 ```
 
-
 ## File: ./src/app.service.ts
 
 ```
@@ -16344,7 +19142,6 @@ export class AppService {
 }
 
 ```
-
 
 ## File: ./src/app.controller.spec.ts
 
@@ -16374,7 +19171,6 @@ describe('AppController', () => {
 
 ```
 
-
 ## File: ./test/db-utils.ts
 
 ```
@@ -16395,7 +19191,6 @@ afterAll(async () => {
 
 ```
 
-
 ## File: ./test/globalTeardown.ts
 
 ```
@@ -16415,7 +19210,6 @@ export default async () => {
 };
 
 ```
-
 
 ## File: ./test/calls.e2e-spec.ts
 
@@ -16542,7 +19336,6 @@ describe('Calls Endpoints (e2e)', () => {
 
 ```
 
-
 ## File: ./test/globalSetup.ts
 
 ```
@@ -16568,7 +19361,6 @@ export default async () => {
 };
 
 ```
-
 
 ## File: ./test/jest-e2e.json
 
@@ -16598,7 +19390,6 @@ export default async () => {
   ]
 }
 ```
-
 
 ## File: ./test/app.e2e-spec.ts
 
@@ -16636,7 +19427,6 @@ describe('AppController (e2e)', () => {
 
 ```
 
-
 ## File: ./test/jest.setup.ts
 
 ```
@@ -16654,7 +19444,6 @@ afterAll(async () => {
 });
 
 ```
-
 
 ## File: ./test/voice.e2e-spec.ts
 
@@ -16737,7 +19526,6 @@ describe('Voice Endpoints (e2e)', () => {
 
 ```
 
-
 ## File: ./nest-cli.json
 
 ```
@@ -16751,7 +19539,6 @@ describe('Voice Endpoints (e2e)', () => {
 }
 
 ```
-
 
 ## File: ./tsconfig.json
 
@@ -16779,7 +19566,6 @@ describe('Voice Endpoints (e2e)', () => {
 }
 
 ```
-
 
 ## File: ./package.json
 
@@ -16813,6 +19599,8 @@ describe('Voice Endpoints (e2e)', () => {
     "@nestjs/platform-ws": "^11.1.6",
     "@nestjs/websockets": "^11.1.6",
     "@prisma/client": "^6.14.0",
+    "@types/fluent-ffmpeg": "^2.1.27",
+    "fluent-ffmpeg": "^2.1.3",
     "ioredis": "^5.7.0",
     "openai": "^5.16.0",
     "reflect-metadata": "^0.2.2",
@@ -16871,7 +19659,6 @@ describe('Voice Endpoints (e2e)', () => {
 }
 
 ```
-
 
 ## File: ./.env.development.test
 

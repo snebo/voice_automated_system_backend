@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { CallStatus } from '@prisma/client';
 import * as twilio from 'twilio';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { CallStatusService } from './services/call-status.service';
 
 @Injectable()
 export class VoiceService {
@@ -11,6 +13,7 @@ export class VoiceService {
   constructor(
     private readonly coldStartService: ColdStartService,
     private readonly redis: RedisService,
+    private readonly callStatusService: CallStatusService,
   ) {
     this.twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
@@ -18,7 +21,11 @@ export class VoiceService {
     );
   }
 
-  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] } | string): Promise<string> {
+  async initiateCall(
+    to: string,
+    hospital?: string,
+    ivrGoal?: { target: string; synonyms?: string[] } | string,
+  ): Promise<string> {
     const publicUrl =
       process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`;
 
@@ -33,33 +40,47 @@ export class VoiceService {
         to,
         from: process.env.TWILIO_PHONE_NUMBER!,
         url: `${publicUrl}/voice/answer`,
+        statusCallback: `${publicUrl}/voice/status`,
+        statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
         machineDetection: 'Disable',
       });
 
       const prisma = this.coldStartService.getPrismaClient();
+
+      // Normalize goal format for database storage
+      const goalData = ivrGoal
+        ? typeof ivrGoal === 'string'
+          ? { target: ivrGoal, synonyms: [] }
+          : { target: ivrGoal.target, synonyms: ivrGoal.synonyms || [] }
+        : null;
+
       const callRecord = await prisma.call.create({
         data: {
           twilioCallSid: call.sid,
           from,
           to,
           businessName,
-          status: 'initiated',
-          answeredAt: new Date(),
+          status: CallStatus.QUEUED,
+          goal: goalData || undefined,
         },
       });
 
-      // Store IVR goal if provided
-      if (ivrGoal) {
-        // Normalize goal format (handle both string and object goals)
-        const goalWithDefaults = typeof ivrGoal === 'string' 
-          ? { target: ivrGoal, synonyms: [] }
-          : { target: ivrGoal.target, synonyms: ivrGoal.synonyms || [] };
+      // Initialize status history
+      await this.callStatusService.initializeCallStatus(
+        callRecord.id,
+        'Call created and queued',
+      );
+
+      // Store IVR goal in Redis for real-time access (in addition to database)
+      if (goalData) {
         await this.redis.setex(
           `call:${call.sid}:ivr:goal`,
           7200, // 2 hours
-          JSON.stringify(goalWithDefaults),
+          JSON.stringify(goalData),
         );
-        this.logger.log(`Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalWithDefaults)}`);
+        this.logger.log(
+          `Stored IVR goal for call ${call.sid}: ${JSON.stringify(goalData)}`,
+        );
       }
 
       this.logger.log(`Call initiated: ${call.sid}, DB ID: ${callRecord.id}`);
@@ -72,7 +93,7 @@ export class VoiceService {
 
   async getHospitalFromCall(callSid: string): Promise<string | undefined> {
     if (!callSid) return undefined;
-    
+
     try {
       const prisma = this.coldStartService.getPrismaClient();
       const call = await prisma.call.findFirst({
@@ -84,7 +105,11 @@ export class VoiceService {
         },
       });
 
-      return call?.businessName === 'Unknown' ? undefined : call?.businessName;
+      return !call ||
+        call.businessName === 'Unknown' ||
+        call.businessName === null
+        ? undefined
+        : call.businessName;
     } catch (error) {
       this.logger.error('Failed to get hospital from call:', error);
       return undefined;

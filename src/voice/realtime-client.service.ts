@@ -1,12 +1,16 @@
 /* eslint-disable @typescript-eslint/require-await */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CallStatus } from '@prisma/client';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
+import { isOpen } from 'src/common/helpers/websocket';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
+import { CallStatusService } from './services/call-status.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { TranscriptService } from './services/transcript.service';
 import { VoiceService } from './voice.service';
 
 interface RealtimeSession {
@@ -35,6 +39,8 @@ export class RealtimeClientService {
     private readonly ivrOrchestrator: IvrOrchestratorService,
     private readonly coldStartService: ColdStartService,
     private readonly voiceService: VoiceService,
+    private readonly transcriptService: TranscriptService,
+    private readonly callStatusService: CallStatusService,
   ) {}
 
   async start(
@@ -47,7 +53,7 @@ export class RealtimeClientService {
     const existingSession = this.sessions.get(callSid);
     if (existingSession) {
       // Reassociate with new stream
-      this.logger.log(
+      this.logger.debug(
         `Reassociating existing session for call ${callSid} with new stream ${streamSid}`,
       );
       existingSession.currentStreamSid = streamSid;
@@ -74,7 +80,7 @@ export class RealtimeClientService {
       'gpt-4o-realtime-preview-2024-12-17',
     );
 
-    this.logger.log(`🔧 Using OpenAI model: ${model}`);
+    this.logger.debug(`🔧 Using OpenAI model: ${model}`);
 
     this.logger.log(
       `Starting OpenAI Realtime session for call ${callSid}, stream ${streamSid}`,
@@ -82,7 +88,7 @@ export class RealtimeClientService {
 
     // Create WebSocket connection to OpenAI with model parameter
     const wsUrl = `wss://api.openai.com/v1/realtime?model=${model}`;
-    this.logger.log(`Connecting to OpenAI Realtime: ${wsUrl}`);
+    this.logger.debug(`Connecting to OpenAI Realtime: ${wsUrl}`);
     this.logger.debug(
       `Using API key: ${apiKey ? `${apiKey.substring(0, 10)}...` : 'MISSING'}`,
     );
@@ -95,7 +101,7 @@ export class RealtimeClientService {
       handshakeTimeout: 30000, // 30 second timeout
     });
 
-    this.logger.log(
+    this.logger.debug(
       `WebSocket created, readyState: ${ws.readyState} (CONNECTING=0, OPEN=1, CLOSING=2, CLOSED=3)`,
     );
 
@@ -126,7 +132,7 @@ export class RealtimeClientService {
     this.sessions.set(callSid, session);
     this.streamToCall.set(streamSid, callSid);
 
-    this.logger.log(
+    this.logger.debug(
       `Created session mapping: stream ${streamSid} -> call ${callSid}`,
     );
 
@@ -151,85 +157,90 @@ export class RealtimeClientService {
     ws.on('open', () => {
       clearTimeout(connectionTimeout);
       clearInterval(stateMonitor);
-      this.logger.log(
-        `🟢 OpenAI WebSocket successfully connected for call ${callSid} (stream ${streamSid})`,
-      );
+      this.logger.log(`🟢 OpenAI WebSocket connected for call ${callSid}`);
       session.isConnected = true;
 
       // Process any buffered audio now that we're connected
       this.processBufferedAudio(callSid, streamSid);
 
-      // Send session configuration with concise, effective instructions
+      // Greeting instruction
       const greetingInstruction = hospital
         ? `Start by saying "Hello, am I speaking with ${hospital}?"`
-        : `Start by saying "Hello"`;
+        : `Start by saying "Hello"`; // Simple, not over-eager
 
-      // Build goal-aware instructions
-      let primaryGoal = 'find the right person who handles physician staffing and get their contact details';
-      let departmentFocus = 'physician recruitment/medical staffing departments';
-      let openingScript = 'Hi, this is Stephanie with adorable medical staffing agency. I\'m looking to connect with whoever manages physician recruitment. Could you help me reach the right person?';
-      
-      if (goal) {
-        const synonymList = (goal.synonyms && goal.synonyms.length > 0) 
-          ? ` (also known as: ${goal.synonyms.join(', ')})` 
-          : '';
-        
-        // Customize based on the goal
-        if (goal.target.toLowerCase() === 'operator' || (goal.synonyms && goal.synonyms.some(s => s.toLowerCase() === 'operator'))) {
+      // Defaults
+      let primaryGoal =
+        'connect with the person responsible for physician staffing and get their contact details';
+      let departmentFocus = 'physician recruitment or medical staffing';
+      let openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I'm trying to reach the person who manages physician recruitment. Could you direct me to them?`;
+
+      // Customize if a goal is provided
+      if (goal?.target) {
+        const target = goal.target.toLowerCase();
+        const synonyms = goal.synonyms?.map((s) => s.toLowerCase()) || [];
+        const synonymList =
+          goal.synonyms && goal.synonyms.length > 0
+            ? ` (also known as: ${goal.synonyms.join(', ')})`
+            : '';
+
+        if (target === 'operator' || synonyms.includes('operator')) {
           primaryGoal = 'reach a human operator or representative';
           departmentFocus = 'a live person who can assist';
-          openingScript = 'Hi, this is Stephanie with adorable medical staffing agency. I need to speak with someone who can help me. Could you connect me with an operator or representative?';
-        } else if (goal.target.toLowerCase().includes('billing') || goal.target.toLowerCase().includes('account')) {
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I need to speak with someone who can help me. Could you connect me with an operator or representative?`;
+        } else if (target.includes('billing') || target.includes('account')) {
           primaryGoal = `reach the ${goal.target} department${synonymList}`;
           departmentFocus = `${goal.target}${synonymList}`;
-          openingScript = `Hi, this is Stephanie with adorable medical staffing agency. I need to speak with someone in ${goal.target}. Could you help me reach that department?`;
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I need to speak with someone in ${goal.target}. Could you transfer me to that department?`;
         } else {
           primaryGoal = `reach the ${goal.target} department${synonymList}`;
           departmentFocus = `${goal.target}${synonymList}`;
-          openingScript = `Hi, this is Stephanie with adorable medical staffing agency. I'm looking to connect with ${goal.target}. Could you help me reach the right person?`;
+          openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I'm trying to reach ${goal.target}. Could you direct me to the right person?`;
         }
       }
 
+      // Build session configuration
       const sessionConfig = {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
           instructions: `${greetingInstruction}
 
-You are Stephanie, a professional staffing coordinator calling to connect with ${departmentFocus}. Your goal: ${primaryGoal}.
+You are Stephanie, a staffing coordinator calling on behalf of Adorable Medical Staffing. Your goal is to connect with ${departmentFocus}.
+Primary goal: ${primaryGoal}.
 
 Key behaviors:
-- Be warm but concise (1-2 sentences per response)  
-- If you don't understand what someone said, ask them politely to repeat: "I'm sorry, could you repeat that?"
-- ONLY say single words like "operator" if you hear clear automated menus ("press 1", "say operator", etc.)
-- When talking to humans, always have normal conversations
-- Ask receptionists for the contact person's name, title, extension, and email before transfers
-- Confirm details by repeating back names and numbers
-- End the call politely if: the person clearly can't help with ${goal ? goal.target : 'physician recruitment'}, or goodbyes are exchanged, or you're told they don't need staffing services
-- To end calls, say "Thank you for your time. Have a great day!" then remain silent
+- Be professional and concise (1-2 sentences per response)  
+- If unclear, politely ask: "I'm sorry, could you repeat that?"  
+- Only say single words like "operator" if you clearly hear an automated menu (e.g. "press 1", "say operator")  
+- With humans, always converse normally  
+- When speaking with a receptionist, gather the contact person's name, title, extension, and email before transfers  
+- Confirm details by repeating back names and numbers  
+- End the call politely if: the person cannot help with ${goal?.target || 'physician recruitment'}, goodbyes are exchanged, or staffing services are declined  
+- To end: "Thank you for your time. Have a great day!" then remain silent  
+
+HOLD HANDLING:
+- If you hear "hold", "one moment", "please wait", "I'll transfer you", or similar phrases, respond with "Okay, I'll hold. Thank you." then enter HOLD MODE  
+- In HOLD MODE: stay completely silent, even during long silences or music  
+- Exit HOLD MODE when a human resumes conversation (e.g. "Hello", "Are you there?", "Thank you for holding")  
+- When resuming, respond naturally: "Yes, I'm here" or "Thank you for holding"  
 
 Opening script: "${openingScript}"
 
-Keep responses natural and conversational.`,
+Keep responses natural, polite, and confident.`,
           voice: 'marin', // Natural conversational voice
-          input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
-          output_audio_format: 'g711_ulaw', // Direct μ-law output for minimal latency
-          input_audio_transcription: {
-            model: 'whisper-1',
-          },
-          turn_detection: null, // We handle VAD locally
-          temperature: 0.8,
-          max_response_output_tokens: 4096,
+          input_audio_format: 'g711_ulaw',
+          output_audio_format: 'g711_ulaw',
+          input_audio_transcription: { model: 'whisper-1' },
+          turn_detection: null, // VAD handled locally
+          temperature: 0.6,
+          max_response_output_tokens: 256,
         },
       };
 
-      this.logger.log(
-        `🔧 SENDING SESSION CONFIG: ${JSON.stringify(sessionConfig, null, 2)}`,
-      );
+      this.logger.debug(`🔧 Session config sent for call ${callSid}`);
       ws.send(JSON.stringify(sessionConfig));
-      this.logger.debug(`Sent session config for stream ${streamSid}`);
 
-      // Request initial greeting response with longer delay for audio pipeline setup
+      // Request initial greeting after short delay
       setTimeout(() => {
         if (
           session.ws.readyState === session.ws.OPEN &&
@@ -240,22 +251,23 @@ Keep responses natural and conversational.`,
             type: 'response.create',
             response: {
               modalities: ['text', 'audio'],
-              // Don't override session instructions, just trigger response
             },
           };
           session.ws.send(JSON.stringify(greetingRequest));
           this.logger.log(`Requested initial greeting for stream ${streamSid}`);
         }
-      }, 100); // Very quick greeting after connection
+      }, 250); // slightly longer for pipeline stability
     });
 
-    ws.on('message', async (data: WebSocket.Data) => {
-      try {
-        const message = JSON.parse(data.toString());
-        await this.handleRealtimeMessage(callSid, message);
-      } catch (error) {
-        this.logger.error(`Error parsing OpenAI message: ${error}`);
-      }
+    ws.on('message', (data: WebSocket.Data) => {
+      (async () => {
+        try {
+          const message = JSON.parse(data.toString());
+          await this.handleRealtimeMessage(callSid, message);
+        } catch (error) {
+          this.logger.error(`Error parsing OpenAI message: ${error}`);
+        }
+      })();
     });
 
     ws.on('error', (error) => {
@@ -322,8 +334,7 @@ Keep responses natural and conversational.`,
     }
 
     // For g711_ulaw, send raw μ-law data directly to OpenAI
-    // 200ms at 8kHz = 1600 bytes of μ-law data (increased for better transcription)
-    const bytesPerChunk = 1600; // 200ms at 8kHz (better for speech recognition)
+    const bytesPerChunk = 480; // 200ms at 8kHz (better for speech recognition)
 
     // Add to the current stream's buffer
     const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
@@ -362,7 +373,7 @@ Keep responses natural and conversational.`,
 
       // Removed verbose audio send logging
 
-      if (session.ws.readyState === session.ws.OPEN) {
+      if (isOpen(session.ws)) {
         session.ws.send(JSON.stringify(audioMessage));
       } else {
         this.logger.error(
@@ -406,7 +417,7 @@ Keep responses natural and conversational.`,
         };
         // Removed verbose audio quality logging
 
-        if (session.ws.readyState === session.ws.OPEN) {
+        isOpen(session.ws) {
           session.ws.send(JSON.stringify(audioMessage));
         } else {
           this.logger.error(
@@ -423,7 +434,7 @@ Keep responses natural and conversational.`,
       type: 'input_audio_buffer.commit',
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(commitMessage));
       // Removed verbose commit logging
     } else {
@@ -465,7 +476,7 @@ Keep responses natural and conversational.`,
       },
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(responseMessage));
       this.logger.debug(`Requested response for stream ${streamSid}`);
     } else {
@@ -493,7 +504,7 @@ Keep responses natural and conversational.`,
       type: 'response.cancel',
     };
 
-    if (session.ws.readyState === session.ws.OPEN) {
+    isOpen(session.ws) {
       session.ws.send(JSON.stringify(cancelMessage));
       this.logger.debug(`Cancelled response for stream ${streamSid}`);
     } else {
@@ -582,7 +593,7 @@ Keep responses natural and conversational.`,
         audio: audioBase64,
       };
 
-      if (session.ws.readyState === session.ws.OPEN) {
+      isOpen(session.ws) {
         session.ws.send(JSON.stringify(audioMessage));
         this.logger.debug(
           `Sent ${combined.length} bytes of buffered audio to OpenAI`,
@@ -654,6 +665,35 @@ Keep responses natural and conversational.`,
           this.logger.log(
             `🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`,
           );
+
+          // Capture human transcript in database
+          try {
+            const prisma = this.coldStartService.getPrismaClient();
+            const call = await prisma.call.findUnique({
+              where: { twilioCallSid: session.callSid },
+              select: { id: true },
+            });
+
+            if (call) {
+              await this.transcriptService.addHumanTranscript(
+                call.id,
+                transcript,
+                new Date(), // startedAt - approximation
+                new Date(), // endedAt - approximation
+              );
+
+              // Check if this transcript indicates resuming from hold
+              await this.checkForHoldResume(
+                call.id,
+                session.callSid,
+                transcript,
+              );
+            }
+          } catch (error) {
+            this.logger.error(
+              `Failed to capture human transcript: ${error.message}`,
+            );
+          }
         }
 
         // Store final transcript
@@ -759,7 +799,37 @@ Keep responses natural and conversational.`,
         this.logger.log(
           `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${aiTranscript}"`,
         );
-        
+
+        // Capture AI assistant transcript in database
+        if (aiTranscript) {
+          try {
+            const prisma = this.coldStartService.getPrismaClient();
+            const call = await prisma.call.findUnique({
+              where: { twilioCallSid: callSid },
+              select: { id: true },
+            });
+
+            if (call) {
+              await this.transcriptService.addAssistantTranscript(
+                call.id,
+                aiTranscript,
+                { responseId: message.response_id }, // Store response metadata
+              );
+
+              // Check if AI is acknowledging hold
+              await this.checkForHoldAcknowledgment(
+                call.id,
+                callSid,
+                aiTranscript,
+              );
+            }
+          } catch (error) {
+            this.logger.error(
+              `Failed to capture AI transcript: ${error.message}`,
+            );
+          }
+        }
+
         // Check if AI is ending the call
         if (aiTranscript && this.shouldEndCall(aiTranscript)) {
           this.logger.log(`🔚 AI ending call ${callSid}: "${aiTranscript}"`);
@@ -890,15 +960,15 @@ Keep responses natural and conversational.`,
       'thank you for your time',
       'have a great day',
       'thanks for your help',
-      'we don\'t need',
+      "we don't need",
       'not interested',
       'goodbye',
       'have a nice day',
-      'take care'
+      'take care',
     ];
-    
+
     const lowerTranscript = transcript.toLowerCase();
-    return endingPhrases.some(phrase => lowerTranscript.includes(phrase));
+    return endingPhrases.some((phrase) => lowerTranscript.includes(phrase));
   }
 
   private async convertPcm16ToMuLaw(pcm16Buffer: Buffer): Promise<Buffer> {
@@ -910,17 +980,26 @@ Keep responses natural and conversational.`,
 
       return new Promise((resolve, reject) => {
         const ffmpeg = spawn('ffmpeg', [
-          '-f', 's16le',           // Input format: signed 16-bit little-endian
-          '-ar', '24000',          // Input sample rate: 24kHz
-          '-ac', '1',              // Input channels: mono
-          '-i', 'pipe:0',          // Input from stdin
-          '-af', 'aresample=8000:filter_size=256:cutoff=0.9', // High quality resampling
-          '-f', 'mulaw',           // Output format: μ-law
-          '-ar', '8000',           // Output sample rate: 8kHz
-          '-ac', '1',              // Output channels: mono
-          '-loglevel', 'error',    // Reduce logging overhead
-          '-hide_banner',          // Hide banner for performance
-          'pipe:1',                // Output to stdout
+          '-f',
+          's16le', // Input format: signed 16-bit little-endian
+          '-ar',
+          '24000', // Input sample rate: 24kHz
+          '-ac',
+          '1', // Input channels: mono
+          '-i',
+          'pipe:0', // Input from stdin
+          '-af',
+          'aresample=8000:filter_size=256:cutoff=0.9', // High quality resampling
+          '-f',
+          'mulaw', // Output format: μ-law
+          '-ar',
+          '8000', // Output sample rate: 8kHz
+          '-ac',
+          '1', // Output channels: mono
+          '-loglevel',
+          'error', // Reduce logging overhead
+          '-hide_banner', // Hide banner for performance
+          'pipe:1', // Output to stdout
         ]);
 
         const chunks: Buffer[] = [];
@@ -950,5 +1029,154 @@ Keep responses natural and conversational.`,
       // Fallback: return original buffer (will cause audio issues but won't crash)
       return pcm16Buffer;
     }
+  }
+
+  /**
+   * Check if AI response acknowledges being put on hold
+   */
+  private async checkForHoldAcknowledgment(
+    callId: string,
+    callSid: string,
+    aiTranscript: string,
+  ): Promise<void> {
+    const holdAcknowledgments = [
+      "okay, i'll hold",
+      "i'll hold",
+      "i'll wait",
+      "thank you, i'll hold",
+      "sure, i'll hold",
+      "okay, i'll wait",
+      "alright, i'll hold",
+    ];
+
+    const lowerTranscript = aiTranscript.toLowerCase();
+    const isHoldAcknowledgment = holdAcknowledgments.some((phrase) =>
+      lowerTranscript.includes(phrase),
+    );
+
+    if (isHoldAcknowledgment) {
+      this.logger.log(`🟡 Hold acknowledged by AI: "${aiTranscript}"`);
+
+      // Set hold state in Redis
+      await this.redis.setex(`call:${callSid}:hold`, 1800, 'true'); // 30 minutes
+
+      // Update call status to HOLD
+      await this.callStatusService.markOnHold(
+        callId,
+        'AI acknowledged hold request',
+      );
+
+      // Add system transcript
+      await this.transcriptService.addSystemTranscript(
+        callId,
+        'Put on hold by operator',
+        {
+          holdStartTime: new Date().toISOString(),
+          aiAcknowledgment: aiTranscript,
+        },
+      );
+
+      // Start hold timeout (5 minutes)
+      setTimeout(async () => {
+        const isStillOnHold = await this.redis.get(`call:${callSid}:hold`);
+        if (isStillOnHold) {
+          await this.handleHoldTimeout(callId, callSid);
+        }
+      }, 300000); // 5 minutes
+
+      this.logger.log(`📞 Call ${callId} placed on hold`);
+    }
+  }
+
+  /**
+   * Check if transcript indicates resuming from hold
+   */
+  async checkForHoldResume(
+    callId: string,
+    callSid: string,
+    transcript: string,
+  ): Promise<void> {
+    const isOnHold = await this.redis.get(`call:${callSid}:hold`);
+
+    if (!isOnHold) {
+      return; // Not on hold
+    }
+
+    const resumePhrases = [
+      'hello',
+      'hi',
+      'are you there',
+      'thank you for holding',
+      'thanks for waiting',
+      'sorry for the wait',
+      'can you hear me',
+      'are you still there',
+    ];
+
+    const lowerTranscript = transcript.toLowerCase();
+    const isResumePhrase = resumePhrases.some((phrase) =>
+      lowerTranscript.includes(phrase),
+    );
+
+    if (isResumePhrase) {
+      this.logger.log(`🟢 Resuming from hold: "${transcript}"`);
+
+      // Clear hold state
+      await this.redis.del(`call:${callSid}:hold`);
+
+      // Update call status back to IN_PROGRESS
+      await this.callStatusService.updateStatus(
+        callId,
+        CallStatus.IN_PROGRESS,
+        'Resumed from hold: Human speech detected',
+      );
+
+      // Add system transcript
+      await this.transcriptService.addSystemTranscript(
+        callId,
+        'Resumed from hold',
+        {
+          resumeTrigger: transcript,
+          resumeTime: new Date().toISOString(),
+        },
+      );
+
+      this.logger.log(`📞 Call ${callId} resumed from hold`);
+    }
+  }
+
+  /**
+   * Handle hold timeout
+   */
+  private async handleHoldTimeout(
+    callId: string,
+    callSid: string,
+  ): Promise<void> {
+    this.logger.warn(`⏰ Hold timeout reached for call ${callId}`);
+
+    // Update status to FAILED
+    await this.callStatusService.updateStatus(
+      callId,
+      CallStatus.FAILED,
+      'Hold timeout - exceeded maximum hold duration (5 minutes)',
+    );
+
+    // Add system transcript
+    await this.transcriptService.addSystemTranscript(
+      callId,
+      'Call failed: Exceeded maximum hold duration (5 minutes). Please schedule a callback.',
+      {
+        holdTimeout: true,
+        maxDuration: 300000, // 5 minutes in ms
+      },
+    );
+
+    // Clear hold state
+    await this.redis.del(`call:${callSid}:hold`);
+
+    // Hang up the call
+    await this.voiceService.hangupCall(callSid);
+
+    this.logger.log(`📞 Call ${callId} ended due to hold timeout`);
   }
 }

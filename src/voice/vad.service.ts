@@ -33,7 +33,7 @@ export class VadService {
     startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
     endThreshold: 0.018, // Lower threshold to avoid cutting off speech
     minSpeechMs: 200, // Increased minimum speech duration
-    endSilenceMs: 800, // INCREASED: 800ms trailing silence for better barge-in timing
+    endSilenceMs: 700, // INCREASED: 1.2 seconds to prevent cutting off speech
     smoothingFactor: 0.4, // More smoothing to reduce noise triggers
   };
 
@@ -62,7 +62,7 @@ export class VadService {
     };
 
     this.sessions.set(streamSid, session);
-    this.logger.log(`Started VAD session for stream ${streamSid}`);
+    this.logger.debug(`Started VAD session for stream ${streamSid}`);
   }
 
   async processAudio(streamSid: string, pcm16: Int16Array): Promise<void> {
@@ -91,11 +91,13 @@ export class VadService {
           session.state = 'speech';
           session.speechStartTime = now;
           session.silenceStartTime = undefined;
-          
+
           // Clear any pending silence timer
           this.clearSilenceTimer(session);
 
-          this.logger.log(`🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`);
+          this.logger.debug(
+            `🎤 ${new Date().toISOString().slice(11, 23)} SPEECH START`,
+          );
 
           await this.handleSpeechStart(session);
         }
@@ -106,20 +108,22 @@ export class VadService {
           // Potential end of speech - start tracking silence
           if (!session.silenceStartTime) {
             session.silenceStartTime = now;
-            this.logger.log(`🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`);
-            
+            this.logger.debug(
+              `🔇 ${new Date().toISOString().slice(11, 23)} SILENCE START`,
+            );
+
             // Start the silence timer - this will fire even if no more frames arrive
             this.startSilenceTimer(session);
           }
 
           const silenceDuration = now - session.silenceStartTime;
-          
+
           // Removed frequent silence progress logging
         } else {
           // Still speaking - cancel pending turn end
           session.silenceStartTime = undefined;
           this.clearSilenceTimer(session);
-          
+
           // Removed frequent speech resumed logging
         }
         break;
@@ -149,12 +153,14 @@ export class VadService {
 
   private async handleTurnEnd(session: VadSession): Promise<void> {
     // Removed verbose turn end sequence logging
-    
+
     // Emit turn end event
     session.events.emit('turn_end');
 
     // Reset barge-in flag when user finishes speaking
-    const flags = await this.redis.getJson<any>(`call:${session.callSid}:flags`);
+    const flags = await this.redis.getJson<any>(
+      `call:${session.callSid}:flags`,
+    );
     if (flags && flags.bargeIn) {
       flags.bargeIn = false;
       await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
@@ -181,11 +187,11 @@ export class VadService {
 
     // Add small delay to ensure all buffered audio is sent to OpenAI
     // At 100ms chunk size, max 1 chunk might still be buffering
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
     // Commit audio segment and request response from OpenAI
     await this.realtimeClient.commitSegment(session.streamSid);
-    
+
     // Removed verbose response request logging
     await this.realtimeClient.requestResponse(session.streamSid, {
       style: 'brief',
@@ -247,7 +253,7 @@ export class VadService {
     this.clearSilenceTimer(session);
 
     this.sessions.delete(streamSid);
-    this.logger.log(`Stopped VAD session for stream ${streamSid}`);
+    this.logger.debug(`Stopped VAD session for stream ${streamSid}`);
   }
 
   // Event handler registration
@@ -293,23 +299,27 @@ export class VadService {
     }
 
     const waitMs = session.config.endSilenceMs;
-    
+
     session.silenceTimer = setTimeout(async () => {
-      
       // Timer is authoritative - if it fires, we finalize the turn
       // Check minimum speech duration before finalizing
-      const speechDuration = Date.now() - (session.speechStartTime || Date.now());
+      const speechDuration =
+        Date.now() - (session.speechStartTime || Date.now());
       if (speechDuration >= session.config.minSpeechMs) {
-        this.logger.log(`🎯 ${new Date().toISOString().slice(11, 23)} TURN END (${speechDuration}ms)`);
-        
+        this.logger.log(
+          `🎯 ${new Date().toISOString().slice(11, 23)} TURN END (${speechDuration}ms)`,
+        );
+
         session.state = 'idle';
         session.speechStartTime = undefined;
         session.silenceStartTime = undefined;
         session.silenceTimer = undefined;
-        
+
         await this.handleTurnEnd(session);
       } else {
-        this.logger.warn(`Timer fired but speech too short (${speechDuration}ms < ${session.config.minSpeechMs}ms), treating as noise - this might explain empty transcripts`);
+        this.logger.warn(
+          `Timer fired but speech too short (${speechDuration}ms < ${session.config.minSpeechMs}ms), treating as noise - this might explain empty transcripts`,
+        );
         session.state = 'idle';
         session.speechStartTime = undefined;
         session.silenceStartTime = undefined;

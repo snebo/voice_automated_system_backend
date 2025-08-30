@@ -39,7 +39,7 @@ export class TtsPlayerService {
 
     this.playerLoops.set(streamSid, loop);
 
-    this.logger.log(`Starting TTS player loop for stream ${streamSid}`);
+    this.logger.debug(`Starting TTS player loop for stream ${streamSid}`);
 
     // Subscribe to command channel for barge-in and other commands
     await this.redis.subscribe(`call:${callSid}:cmd`, (channel, message) => {
@@ -117,7 +117,7 @@ export class TtsPlayerService {
       return;
     }
 
-    this.logger.log(`Clearing audio for stream ${streamSid}`);
+    this.logger.debug(`Clearing audio for stream ${streamSid}`);
 
     // Send clear event to Twilio
     const clearMessage: TwilioClearEvent = {
@@ -151,7 +151,7 @@ export class TtsPlayerService {
       return;
     }
 
-    this.logger.log(`Stopping TTS player loop for stream ${streamSid}`);
+    this.logger.debug(`Stopping TTS player loop for stream ${streamSid}`);
 
     loop.isRunning = false;
 

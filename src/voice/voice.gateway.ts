@@ -20,6 +20,8 @@ import { VadService } from './vad.service';
 import { VoiceService } from './voice.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { ColdStartService } from './cold-start.service';
+import { CallStatusService } from './services/call-status.service';
+import { ContactExtractionService } from './services/contact-extraction.service';
 
 // creating a websock for twilio to stream audio to
 @WebSocketGateway({
@@ -51,16 +53,15 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @Inject(VoiceService) private readonly voiceService: VoiceService,
     @Inject(IvrOrchestratorService) private readonly ivrOrchestrator: IvrOrchestratorService,
     @Inject(ColdStartService) private readonly coldStartService: ColdStartService,
+    @Inject(CallStatusService) private readonly callStatusService: CallStatusService,
+    @Inject(ContactExtractionService) private readonly contactExtractionService: ContactExtractionService,
   ) {}
 
   // when a client connects to the websocket
   handleConnection(client: any) {
-    const mediaStreamConnectedAt = new Date().toISOString();
-    this.logger.log(`Media stream connected at: ${mediaStreamConnectedAt}`);
-
     const id = Date.now().toString();
     this.clientMetadata.set(client, { id });
-    this.logger.log(`Client connected: ${id}`);
+    this.logger.log(`Media stream connected: ${id}`);
     
     // Handle raw WebSocket messages from Twilio
     client.on('message', async (data: Buffer) => {
@@ -99,7 +100,7 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleDisconnect(client: WebSocket) {
     const meta = this.clientMetadata.get(client); // get client metadata
-    this.logger.log(`Client disconnected: ${meta?.id}`);
+    this.logger.debug(`Client disconnected: ${meta?.id}`);
 
     // Cleanup on disconnect
     if (meta?.callSid && meta?.streamSid) {
@@ -288,6 +289,20 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       } else {
         // Start new OpenAI Realtime session with hospital context and goal (first connection)
         await this.realtimeClient.start(callSid, streamSid, hospital, goal);
+        
+        // Update call status to IN_PROGRESS when stream starts
+        const prisma = this.coldStartService.getPrismaClient();
+        const call = await prisma.call.findUnique({
+          where: { twilioCallSid: callSid },
+          select: { id: true },
+        });
+        
+        if (call) {
+          await this.callStatusService.markInProgress(
+            call.id,
+            'WebSocket stream started'
+          );
+        }
       }
       
       // Store current stream as previous for next restart
@@ -333,6 +348,18 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private async cleanupCall(callSid: string, streamSid: string) {
     try {
+      // Get call information to determine completion status
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findUnique({
+        where: { twilioCallSid: callSid },
+        select: { 
+          id: true, 
+          status: true,
+          goal: true,
+          createdAt: true,
+        },
+      });
+      
       // Close OpenAI Realtime session (only on final disconnect)
       await this.realtimeClient.close(streamSid);
       
@@ -344,6 +371,31 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Clean up IVR
       await this.ivrOrchestrator.cleanup(callSid);
+      
+      // Determine if call completed successfully or failed
+      if (call && call.status !== 'COMPLETED' && call.status !== 'FAILED') {
+        // Basic goal evaluation - in future this could be more sophisticated
+        const callDurationMs = Date.now() - call.createdAt.getTime();
+        const callDurationSeconds = callDurationMs / 1000;
+        
+        // Simple heuristics for completion vs failure
+        const isLikelySuccessful = callDurationSeconds > 30; // Calls longer than 30s are likely successful
+        
+        if (isLikelySuccessful) {
+          await this.callStatusService.markCompleted(
+            call.id,
+            `Stream ended after ${Math.round(callDurationSeconds)}s`
+          );
+          
+          // Extract and save contact information for successful calls
+          this.extractContactsAsync(call.id, callSid);
+        } else {
+          await this.callStatusService.markFailed(
+            call.id,
+            `Short call duration (${Math.round(callDurationSeconds)}s) - likely failed connection`
+          );
+        }
+      }
       
       // Clean up Redis keys
       const keysToDelete = [
@@ -358,9 +410,30 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
         await this.redis.del(key);
       }
 
-      this.logger.log(`Cleaned up call ${callSid}`);
+      this.logger.debug(`Cleaned up call ${callSid}`);
     } catch (error) {
       this.logger.error('Error during cleanup:', error);
     }
+  }
+
+  /**
+   * Extract contacts asynchronously after successful call completion
+   */
+  private extractContactsAsync(callId: string, callSid: string): void {
+    // Run contact extraction in background without blocking cleanup
+    this.contactExtractionService.processCallForContacts(callId)
+      .then((result) => {
+        this.logger.log(
+          `Contact extraction completed for call ${callId}: ${result.contacts.length} contacts found`
+        );
+        if (result.contacts.length > 0) {
+          this.logger.log(
+            `Extracted contacts: ${result.contacts.map(c => c.name || 'Unnamed').join(', ')}`
+          );
+        }
+      })
+      .catch((error) => {
+        this.logger.error(`Contact extraction failed for call ${callId}:`, error);
+      });
   }
 }

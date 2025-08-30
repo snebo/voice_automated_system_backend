@@ -1,8 +1,11 @@
-import { Body, Controller, Get, Logger, Post, Res, Param } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Post, Res, Param, Query } from '@nestjs/common';
 import { Response } from 'express';
+import { CallStatus } from '@prisma/client';
 import { VoiceService } from './voice.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { ColdStartService } from './cold-start.service';
+import { CallStatusService } from './services/call-status.service';
+import { TranscriptService } from './services/transcript.service';
 
 @Controller()
 export class VoiceController {
@@ -12,6 +15,8 @@ export class VoiceController {
     private readonly voiceService: VoiceService,
     private readonly ivrOrchestrator: IvrOrchestratorService,
     private readonly coldStartService: ColdStartService,
+    private readonly callStatusService: CallStatusService,
+    private readonly transcriptService: TranscriptService,
   ) {}
 
   @Get('healthz')
@@ -52,6 +57,29 @@ export class VoiceController {
     res.send(twiml);
   }
 
+  @Post('voice/status')
+  async handleTwilioStatusCallback(@Body() body: any, @Res() res: Response) {
+    const { CallSid, CallStatus: twilioStatus, CallDuration, ErrorCode, ErrorMessage } = body;
+    
+    this.logger.log(`Twilio status callback: ${CallSid} = ${twilioStatus}`);
+    
+    if (ErrorCode) {
+      this.logger.error(`Twilio error for call ${CallSid}: ${ErrorCode} - ${ErrorMessage}`);
+    }
+    
+    // Handle status update via CallStatusService
+    const reason = ErrorCode 
+      ? `Error ${ErrorCode}: ${ErrorMessage}`
+      : twilioStatus === 'completed' && CallDuration 
+        ? `Call completed (${CallDuration}s)`
+        : undefined;
+    
+    await this.callStatusService.handleTwilioStatusUpdate(CallSid, twilioStatus, reason);
+    
+    // Twilio expects 200 OK response
+    res.status(200).send('OK');
+  }
+
   // Test endpoints for IVR functionality
   @Post('test/ivr/simulate-transcript')
   async simulateTranscript(@Body() body: { 
@@ -74,10 +102,13 @@ export class VoiceController {
           from: '+1234567890',
           to: '+0987654321',
           businessName: 'Test Hospital',
-          status: 'in-progress',
-          answeredAt: new Date(),
+          status: CallStatus.IN_PROGRESS,
         },
       });
+      
+      // Initialize status history for test call
+      await this.callStatusService.initializeCallStatus(call.id, 'Test call created');
+      await this.callStatusService.markInProgress(call.id, 'Test simulation started');
     }
 
     // Simulate ASR transcript
@@ -121,7 +152,10 @@ export class VoiceController {
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
-      include: { ivrSteps: { orderBy: { seq: 'asc' } } },
+      include: { 
+        ivrSteps: { orderBy: { seq: 'asc' } },
+        statusHistory: { orderBy: { createdAt: 'asc' } }
+      },
     });
     
     if (!call) {
@@ -134,9 +168,133 @@ export class VoiceController {
         twilioCallSid: call.twilioCallSid,
         status: call.status,
         businessName: call.businessName,
+        goal: call.goal,
+        endedReason: call.endedReason,
+        answeredAt: call.answeredAt,
+        endedAt: call.endedAt,
       },
+      statusHistory: call.statusHistory,
       ivrSteps: call.ivrSteps,
       totalSteps: call.ivrSteps.length,
     };
+  }
+
+  // New API endpoints for call status management
+  @Get('calls/:callId/status')
+  async getCallStatus(@Param('callId') callId: string) {
+    const status = await this.callStatusService.getCurrentStatus(callId);
+    
+    if (!status) {
+      return { error: 'Call not found' };
+    }
+    
+    return { callId, status };
+  }
+
+  @Get('calls/:callId/history')
+  async getCallHistory(@Param('callId') callId: string) {
+    const history = await this.callStatusService.getStatusHistory(callId);
+    
+    if (!history) {
+      return { error: 'Call not found' };
+    }
+    
+    return history;
+  }
+
+  @Get('calls')
+  async getCalls(
+    @Query('status') status?: CallStatus,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const parsedLimit = limit ? parseInt(limit, 10) : 50;
+    const parsedOffset = offset ? parseInt(offset, 10) : 0;
+    
+    if (status) {
+      const calls = await this.callStatusService.getCallsByStatus(
+        status,
+        parsedLimit,
+        parsedOffset
+      );
+      return { calls, total: calls.length, status, limit: parsedLimit, offset: parsedOffset };
+    }
+    
+    // If no status filter, get all calls from database
+    const prisma = this.coldStartService.getPrismaClient();
+    const calls = await prisma.call.findMany({
+      select: {
+        id: true,
+        status: true,
+        twilioCallSid: true,
+        from: true,
+        to: true,
+        businessName: true,
+        goal: true,
+        contacts: true,
+        endedReason: true,
+        answeredAt: true,
+        endedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: parsedLimit,
+      skip: parsedOffset,
+    });
+    
+    return { calls, total: calls.length, limit: parsedLimit, offset: parsedOffset };
+  }
+
+  @Get('calls/:callId/transcript')
+  async getCallTranscript(@Param('callId') callId: string) {
+    try {
+      const transcript = await this.transcriptService.getCallTranscript(callId);
+      return transcript;
+    } catch (error) {
+      this.logger.error(`Failed to get transcript for call ${callId}:`, error);
+      return { error: 'Call not found or transcript unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/transcript/formatted')
+  async getFormattedTranscript(@Param('callId') callId: string) {
+    try {
+      const formatted = await this.transcriptService.getFormattedTranscript(callId);
+      return { callId, transcript: formatted };
+    } catch (error) {
+      this.logger.error(`Failed to get formatted transcript for call ${callId}:`, error);
+      return { error: 'Call not found or transcript unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/stats')
+  async getCallStatistics(@Param('callId') callId: string) {
+    try {
+      const stats = await this.transcriptService.getCallStatistics(callId);
+      return { callId, ...stats };
+    } catch (error) {
+      this.logger.error(`Failed to get call statistics for ${callId}:`, error);
+      return { error: 'Call not found or statistics unavailable' };
+    }
+  }
+
+  @Get('calls/:callId/contacts')
+  async getCallContacts(@Param('callId') callId: string) {
+    try {
+      const prisma = this.coldStartService.getPrismaClient();
+      const call = await prisma.call.findUnique({
+        where: { id: callId },
+        select: { contacts: true },
+      });
+
+      if (!call) {
+        return { error: 'Call not found' };
+      }
+
+      return { callId, contacts: call.contacts || null };
+    } catch (error) {
+      this.logger.error(`Failed to get contacts for call ${callId}:`, error);
+      return { error: 'Call not found or contacts unavailable' };
+    }
   }
 }

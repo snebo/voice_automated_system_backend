@@ -12,6 +12,9 @@ import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { IvrLoggerService } from './services/ivr-logger.service';
 import { TwilioService } from './services/twilio.service';
 import { TextToSpeechService } from './services/text-to-speech.service';
+import { CallStatusService } from './services/call-status.service';
+import { TranscriptService } from './services/transcript.service';
+import { ContactExtractionService } from './services/contact-extraction.service';
 
 @Module({
   imports: [ConfigModule],
@@ -28,6 +31,9 @@ import { TextToSpeechService } from './services/text-to-speech.service';
     IvrLoggerService,
     TwilioService,
     TextToSpeechService,
+    CallStatusService,
+    TranscriptService,
+    ContactExtractionService,
   ],
   exports: [
     ColdStartService,
@@ -39,6 +45,9 @@ import { TextToSpeechService } from './services/text-to-speech.service';
     IvrLoggerService,
     TwilioService,
     TextToSpeechService,
+    CallStatusService,
+    TranscriptService,
+    ContactExtractionService,
   ],
 })
 export class VoiceModule {}

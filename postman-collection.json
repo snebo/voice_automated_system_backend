@@ -442,6 +442,155 @@
           }
         }
       ]
+    },
+    {
+      "name": "Call Status Management",
+      "item": [
+        {
+          "name": "Get Call Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls/{{callId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "{{callId}}", "status"]
+            },
+            "description": "Get current status of a specific call by call ID"
+          }
+        },
+        {
+          "name": "Get Call Status History",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls/{{callId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "{{callId}}", "history"]
+            },
+            "description": "Get complete status history and details for a specific call"
+          }
+        },
+        {
+          "name": "List All Calls",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?limit=20&offset=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Number of calls to return (default: 50)"
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "description": "Number of calls to skip (default: 0)"
+                }
+              ]
+            },
+            "description": "List all calls with pagination"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - QUEUED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=QUEUED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "QUEUED",
+                  "description": "Filter by status: QUEUED, IN_PROGRESS, HOLD, COMPLETED, FAILED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by QUEUED status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - IN_PROGRESS",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=IN_PROGRESS&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "IN_PROGRESS"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by IN_PROGRESS status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - COMPLETED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=COMPLETED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "COMPLETED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by COMPLETED status"
+          }
+        },
+        {
+          "name": "Filter Calls by Status - FAILED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/calls?status=FAILED&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "FAILED"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Get calls filtered by FAILED status"
+          }
+        }
+      ]
     }
   ]
 }

@@ -7,38 +7,74 @@ generator client {
   provider = "prisma-client-js"
 }
 
+enum CallStatus {
+  QUEUED
+  IN_PROGRESS
+  HOLD
+  COMPLETED
+  FAILED
+}
+
+enum SpeakerRole {
+  HUMAN      // receptionist, operator, target contact
+  ASSISTANT  // your AI
+  IVR        // menu prompts detected/normalized
+  SYSTEM     // internal notes, reasons
+}
+
 model Call {
-  id                String   @id @default(uuid())
-  twilioCallSid     String   @unique
+  id                String       @id @default(cuid())
+  twilioCallSid     String?      @unique
   from              String
   to                String
-  businessName      String @default("Unknown")
-  status            String
-  answeredAt        DateTime
+  businessName      String?
+  status            CallStatus   @default(QUEUED)
+  goal              Json?        // e.g., required fields to satisfy completion
+  contacts          Json?        // extracted contact information from call transcript
+  endedReason       String?      // freeform or a small enum later
+  answeredAt        DateTime?
   endedAt           DateTime?
   duration          Int?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
   
-  transcripts       Transcript[]
+  statusHistory     CallStatusHistory[]
+  transcriptTurns   TranscriptTurn[]
   ivrSteps          IvrStep[]
   
+  @@index([status])
   @@index([twilioCallSid])
   @@index([createdAt])
 }
 
-model Transcript {
-  id                String   @id @default(uuid())
-  callId            String
-  role              String   // "user" or "assistant"
-  content           String
-  timestamp         DateTime
-  createdAt         DateTime @default(now())
+model CallStatusHistory {
+  id        String     @id @default(cuid())
+  callId    String
+  status    CallStatus
+  reason    String?
+  createdAt DateTime   @default(now())
+
+  call      Call       @relation(fields: [callId], references: [id])
   
-  call              Call     @relation(fields: [callId], references: [id])
+  @@index([callId, createdAt])
+}
+
+model TranscriptTurn {
+  id         String      @id @default(cuid())
+  callId     String
+  seq        Int
+  role       SpeakerRole
+  text       String
+  // optional timing for analytics
+  startedAt  DateTime?
+  endedAt    DateTime?
+  // optional metadata
+  meta       Json?
+  createdAt  DateTime    @default(now())
+
+  call       Call        @relation(fields: [callId], references: [id])
   
-  @@index([callId])
-  @@index([timestamp])
+  @@index([callId, seq])
 }
 
 model IvrStep {

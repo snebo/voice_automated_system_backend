@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, CallStatus, SpeakerRole } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -10,27 +10,43 @@ async function main() {
       twilioCallSid: 'CA' + Math.random().toString(36).substring(2, 15),
       from: '+15551234567',
       to: '+15559876543',
-      status: 'completed',
+      status: CallStatus.COMPLETED,
       answeredAt: new Date(Date.now() - 3600000),
       endedAt: new Date(),
       duration: 3600,
-      transcripts: {
+      transcriptTurns: {
         create: [
           {
-            role: 'user',
-            content: 'Hello, how can I help you?',
-            timestamp: new Date(Date.now() - 3500000),
+            seq: 1,
+            role: SpeakerRole.HUMAN,
+            text: 'Hello, I need help with my order',
+            startedAt: new Date(Date.now() - 3500000),
+            endedAt: new Date(Date.now() - 3480000),
           },
           {
-            role: 'assistant',
-            content: 'I need help with my order',
-            timestamp: new Date(Date.now() - 3400000),
+            seq: 2,
+            role: SpeakerRole.ASSISTANT,
+            text: 'I can help you with that. What seems to be the issue?',
+            startedAt: new Date(Date.now() - 3470000),
+            endedAt: new Date(Date.now() - 3450000),
+          },
+          {
+            seq: 3,
+            role: SpeakerRole.IVR,
+            text: 'For billing inquiries, press 1. For technical support, press 2.',
+            meta: { source: 'prompt_capture' },
+          },
+          {
+            seq: 4,
+            role: SpeakerRole.SYSTEM,
+            text: 'Call transferred to billing department',
+            meta: { transferType: 'billing', department: 'billing' },
           },
         ],
       },
     },
     include: {
-      transcripts: true,
+      transcriptTurns: true,
     },
   });
 

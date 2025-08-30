@@ -3,6 +3,7 @@ import { RedisService } from '../redis.service';
 import { TwilioService } from './twilio.service';
 import { IvrLoggerService } from './ivr-logger.service';
 import { TextToSpeechService } from './text-to-speech.service';
+import { TranscriptService } from './transcript.service';
 import {
   IvrState,
   IvrEvent,
@@ -27,6 +28,7 @@ export class IvrOrchestratorService {
     private readonly twilio: TwilioService,
     private readonly ivrLogger: IvrLoggerService,
     private readonly tts: TextToSpeechService,
+    private readonly transcriptService: TranscriptService,
   ) {}
 
   async handleAsrPartial(callSid: string, callId: string, text: string): Promise<void> {
@@ -167,6 +169,13 @@ export class IvrOrchestratorService {
           `call:${callSid}:ivr:lastPrompt`,
           300,
           effect.text,
+        );
+        
+        // Add IVR transcript for captured prompts
+        await this.transcriptService.addIvrTranscript(
+          callId,
+          effect.text,
+          { source: 'prompt_capture', callSid }
         );
         break;
       
