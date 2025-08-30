@@ -26,7 +26,7 @@ export class VoiceController {
   async startCall(@Body() body: { 
     to: string; 
     hospital?: string;
-    ivrGoal?: { target: string; synonyms?: string[] };
+    ivrGoal?: { target: string; synonyms?: string[] } | string;
   }) {
     const { to, hospital, ivrGoal } = body;
     this.logger.log(`Starting outbound call to ${to}`);

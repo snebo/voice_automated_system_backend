@@ -7,6 +7,7 @@ import * as WebSocket from 'ws';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { VoiceService } from './voice.service';
 
 interface RealtimeSession {
   ws: WebSocket;
@@ -25,18 +26,22 @@ export class RealtimeClientService {
   private readonly logger = new Logger(RealtimeClientService.name);
   private sessions = new Map<string, RealtimeSession>(); // Keyed by callSid
   private streamToCall = new Map<string, string>(); // Maps streamSid -> callSid
+  private conversionQueue: Promise<Buffer> = Promise.resolve(Buffer.alloc(0)); // Serialize conversions
+  private shouldFlushQueue = false; // Flag to flush conversion queue on barge-in
 
   constructor(
     private readonly configService: ConfigService,
     private readonly redis: RedisService,
     private readonly ivrOrchestrator: IvrOrchestratorService,
     private readonly coldStartService: ColdStartService,
+    private readonly voiceService: VoiceService,
   ) {}
 
   async start(
     callSid: string,
     streamSid: string,
     hospital?: string,
+    goal?: { target: string; synonyms?: string[] },
   ): Promise<void> {
     // Check if we already have a session for this call
     const existingSession = this.sessions.get(callSid);
@@ -154,19 +159,61 @@ export class RealtimeClientService {
       // Process any buffered audio now that we're connected
       this.processBufferedAudio(callSid, streamSid);
 
-      // Send session configuration
+      // Send session configuration with concise, effective instructions
       const greetingInstruction = hospital
-        ? `Start the conversation by saying "Hello, am I speaking with ${hospital}?" then continue as a helpful AI assistant.`
-        : 'Start the conversation by saying "Hello" then continue as a helpful AI assistant.';
+        ? `Start by saying "Hello, am I speaking with ${hospital}?"`
+        : `Start by saying "Hello"`;
+
+      // Build goal-aware instructions
+      let primaryGoal = 'find the right person who handles physician staffing and get their contact details';
+      let departmentFocus = 'physician recruitment/medical staffing departments';
+      let openingScript = 'Hi, this is Stephanie with adorable medical staffing agency. I\'m looking to connect with whoever manages physician recruitment. Could you help me reach the right person?';
+      
+      if (goal) {
+        const synonymList = (goal.synonyms && goal.synonyms.length > 0) 
+          ? ` (also known as: ${goal.synonyms.join(', ')})` 
+          : '';
+        
+        // Customize based on the goal
+        if (goal.target.toLowerCase() === 'operator' || (goal.synonyms && goal.synonyms.some(s => s.toLowerCase() === 'operator'))) {
+          primaryGoal = 'reach a human operator or representative';
+          departmentFocus = 'a live person who can assist';
+          openingScript = 'Hi, this is Stephanie with adorable medical staffing agency. I need to speak with someone who can help me. Could you connect me with an operator or representative?';
+        } else if (goal.target.toLowerCase().includes('billing') || goal.target.toLowerCase().includes('account')) {
+          primaryGoal = `reach the ${goal.target} department${synonymList}`;
+          departmentFocus = `${goal.target}${synonymList}`;
+          openingScript = `Hi, this is Stephanie with adorable medical staffing agency. I need to speak with someone in ${goal.target}. Could you help me reach that department?`;
+        } else {
+          primaryGoal = `reach the ${goal.target} department${synonymList}`;
+          departmentFocus = `${goal.target}${synonymList}`;
+          openingScript = `Hi, this is Stephanie with adorable medical staffing agency. I'm looking to connect with ${goal.target}. Could you help me reach the right person?`;
+        }
+      }
 
       const sessionConfig = {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions: `${greetingInstruction} Be concise and natural in your responses. Use a friendly, conversational tone. Always respond with both text and audio. Keep responses brief - 1-2 sentences maximum.`,
+          instructions: `${greetingInstruction}
+
+You are Stephanie, a professional staffing coordinator calling to connect with ${departmentFocus}. Your goal: ${primaryGoal}.
+
+Key behaviors:
+- Be warm but concise (1-2 sentences per response)  
+- If you don't understand what someone said, ask them politely to repeat: "I'm sorry, could you repeat that?"
+- ONLY say single words like "operator" if you hear clear automated menus ("press 1", "say operator", etc.)
+- When talking to humans, always have normal conversations
+- Ask receptionists for the contact person's name, title, extension, and email before transfers
+- Confirm details by repeating back names and numbers
+- End the call politely if: the person clearly can't help with ${goal ? goal.target : 'physician recruitment'}, or goodbyes are exchanged, or you're told they don't need staffing services
+- To end calls, say "Thank you for your time. Have a great day!" then remain silent
+
+Opening script: "${openingScript}"
+
+Keep responses natural and conversational.`,
           voice: 'marin', // Natural conversational voice
           input_audio_format: 'g711_ulaw', // Native Twilio format at 8kHz
-          output_audio_format: 'pcm16', // High quality 24kHz, convert to μ-law later
+          output_audio_format: 'g711_ulaw', // Direct μ-law output for minimal latency
           input_audio_transcription: {
             model: 'whisper-1',
           },
@@ -182,23 +229,24 @@ export class RealtimeClientService {
       ws.send(JSON.stringify(sessionConfig));
       this.logger.debug(`Sent session config for stream ${streamSid}`);
 
-      // Request initial greeting response
+      // Request initial greeting response with longer delay for audio pipeline setup
       setTimeout(() => {
-        if (session.ws.readyState === session.ws.OPEN && !session.responseInProgress) {
+        if (
+          session.ws.readyState === session.ws.OPEN &&
+          !session.responseInProgress
+        ) {
           session.responseInProgress = true;
           const greetingRequest = {
             type: 'response.create',
             response: {
               modalities: ['text', 'audio'],
-              instructions: hospital
-                ? `Say "Hello, am I speaking with ${hospital}?" in a friendly tone.`
-                : 'Say "Hello" in a friendly tone.',
+              // Don't override session instructions, just trigger response
             },
           };
           session.ws.send(JSON.stringify(greetingRequest));
           this.logger.log(`Requested initial greeting for stream ${streamSid}`);
         }
-      }, 500); // Increased delay to ensure WebSocket is fully ready
+      }, 100); // Very quick greeting after connection
     });
 
     ws.on('message', async (data: WebSocket.Data) => {
@@ -401,20 +449,19 @@ export class RealtimeClientService {
 
     // Check if response is already in progress
     if (session.responseInProgress) {
-      this.logger.warn(`Response already in progress for call ${callSid}, skipping request`);
+      this.logger.warn(
+        `Response already in progress for call ${callSid}, skipping request`,
+      );
       return;
     }
 
     session.responseInProgress = true;
-    
+
     const responseMessage = {
       type: 'response.create',
       response: {
         modalities: ['text', 'audio'],
-        instructions:
-          options?.style === 'detailed'
-            ? 'Provide a detailed response.'
-            : 'Keep your response brief and to the point. Maximum 2 sentences.',
+        // Don't override session instructions - let the persona continue
       },
     };
 
@@ -439,6 +486,8 @@ export class RealtimeClientService {
     if (!session || !session.isConnected) {
       return;
     }
+
+    // No queue to flush - direct μ-law processing
 
     const cancelMessage = {
       type: 'response.cancel',
@@ -596,12 +645,11 @@ export class RealtimeClientService {
 
         // Check for empty or missing transcript
         if (!transcript || transcript.trim() === '') {
-          this.logger.error(
-            `🎤 EMPTY TRANSCRIPT for call ${callSid}! Duration: ${message.usage?.seconds}s. This will cause AI to respond with random context.`,
-          );
           this.logger.warn(
-            `🎤 Empty transcript details: ${JSON.stringify(message, null, 2)}`,
+            `🎤 EMPTY TRANSCRIPT for call ${callSid}! Duration: ${message.usage?.seconds}s. Skipping response to prevent random context.`,
           );
+          // Skip processing empty transcripts to prevent "operator" responses
+          break;
         } else {
           this.logger.log(
             `🎤 ${new Date().toISOString().slice(11, 23)} USER: "${transcript}"`,
@@ -674,7 +722,7 @@ export class RealtimeClientService {
         break;
 
       case 'response.audio.delta':
-        // Handle TTS audio chunks (now PCM16 format, need to convert to μ-law)
+        // Handle TTS audio chunks (direct g711_ulaw format, ready for Twilio)
         if (message.delta) {
           // Check if we're in IVR mode - if so, suppress OpenAI responses
           const ivrModeTts = await this.redis.get(
@@ -685,14 +733,11 @@ export class RealtimeClientService {
             break;
           }
 
-          const pcm16Buffer = Buffer.from(message.delta, 'base64');
-          
-          // Convert PCM16 (24kHz) to μ-law (8kHz) for Twilio
-          const muLawBuffer = await this.convertPcm16ToMuLaw(pcm16Buffer);
+          const muLawBuffer = Buffer.from(message.delta, 'base64');
 
           session.events.emit('tts_chunk', muLawBuffer);
 
-          // Handle through TtsPlayerService
+          // Handle through TtsPlayerService (no conversion needed)
           await this.handleTtsChunk(
             session.callSid,
             session.currentStreamSid,
@@ -710,19 +755,34 @@ export class RealtimeClientService {
 
       case 'response.audio_transcript.done':
         // Handle complete text response
+        const aiTranscript = message.transcript;
         this.logger.log(
-          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${message.transcript}"`,
+          `🤖 ${new Date().toISOString().slice(11, 23)} AI: "${aiTranscript}"`,
         );
+        
+        // Check if AI is ending the call
+        if (aiTranscript && this.shouldEndCall(aiTranscript)) {
+          this.logger.log(`🔚 AI ending call ${callSid}: "${aiTranscript}"`);
+          // Delay hangup slightly to let the message finish playing
+          setTimeout(async () => {
+            await this.voiceService.hangupCall(session.callSid);
+          }, 2000);
+        }
         break;
 
       case 'error':
         this.logger.error(
           `⚠️ ${new Date().toISOString().slice(11, 23)} OpenAI Error: ${JSON.stringify(message.error)}`,
         );
-        
+
         // Reset response state on error (especially for "conversation_already_has_active_response")
-        if (session && message.error?.code === 'conversation_already_has_active_response') {
-          this.logger.warn(`Resetting response state due to concurrent response error for call ${callSid}`);
+        if (
+          session &&
+          message.error?.code === 'conversation_already_has_active_response'
+        ) {
+          this.logger.warn(
+            `Resetting response state due to concurrent response error for call ${callSid}`,
+          );
           session.responseInProgress = false;
           session.responseId = undefined;
         }
@@ -734,7 +794,7 @@ export class RealtimeClientService {
           session.responseId = message.response_id;
         }
         break;
-        
+
       case 'response.done':
         // Reset response state when response completes
         if (session) {
@@ -743,7 +803,7 @@ export class RealtimeClientService {
           this.logger.debug(`Response completed for call ${callSid}`);
         }
         break;
-        
+
       case 'conversation.item.created':
       case 'input_audio_buffer.committed':
         // Removed verbose response/conversation logging
@@ -825,31 +885,50 @@ export class RealtimeClientService {
     }
   }
 
+  private shouldEndCall(transcript: string): boolean {
+    const endingPhrases = [
+      'thank you for your time',
+      'have a great day',
+      'thanks for your help',
+      'we don\'t need',
+      'not interested',
+      'goodbye',
+      'have a nice day',
+      'take care'
+    ];
+    
+    const lowerTranscript = transcript.toLowerCase();
+    return endingPhrases.some(phrase => lowerTranscript.includes(phrase));
+  }
+
   private async convertPcm16ToMuLaw(pcm16Buffer: Buffer): Promise<Buffer> {
     try {
       // PCM16 from OpenAI is 24kHz, 16-bit, mono
       // Need to downsample to 8kHz and convert to μ-law
-      
+
       const { spawn } = await import('child_process');
-      
+
       return new Promise((resolve, reject) => {
         const ffmpeg = spawn('ffmpeg', [
           '-f', 's16le',           // Input format: signed 16-bit little-endian
-          '-ar', '24000',          // Input sample rate: 24kHz  
+          '-ar', '24000',          // Input sample rate: 24kHz
           '-ac', '1',              // Input channels: mono
           '-i', 'pipe:0',          // Input from stdin
+          '-af', 'aresample=8000:filter_size=256:cutoff=0.9', // High quality resampling
           '-f', 'mulaw',           // Output format: μ-law
           '-ar', '8000',           // Output sample rate: 8kHz
           '-ac', '1',              // Output channels: mono
-          'pipe:1'                 // Output to stdout
+          '-loglevel', 'error',    // Reduce logging overhead
+          '-hide_banner',          // Hide banner for performance
+          'pipe:1',                // Output to stdout
         ]);
 
         const chunks: Buffer[] = [];
-        
+
         ffmpeg.stdout.on('data', (chunk: Buffer) => {
           chunks.push(chunk);
         });
-        
+
         ffmpeg.on('close', (code) => {
           if (code === 0) {
             resolve(Buffer.concat(chunks));
@@ -857,11 +936,11 @@ export class RealtimeClientService {
             reject(new Error(`ffmpeg exited with code ${code}`));
           }
         });
-        
+
         ffmpeg.on('error', (error) => {
           reject(error);
         });
-        
+
         // Write PCM16 data to ffmpeg
         ffmpeg.stdin.write(pcm16Buffer);
         ffmpeg.stdin.end();

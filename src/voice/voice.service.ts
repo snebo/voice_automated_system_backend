@@ -18,7 +18,7 @@ export class VoiceService {
     );
   }
 
-  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] }): Promise<string> {
+  async initiateCall(to: string, hospital?: string, ivrGoal?: { target: string; synonyms?: string[] } | string): Promise<string> {
     const publicUrl =
       process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`;
 
@@ -50,10 +50,10 @@ export class VoiceService {
 
       // Store IVR goal if provided
       if (ivrGoal) {
-        const goalWithDefaults = {
-          target: ivrGoal.target,
-          synonyms: ivrGoal.synonyms || [],
-        };
+        // Normalize goal format (handle both string and object goals)
+        const goalWithDefaults = typeof ivrGoal === 'string' 
+          ? { target: ivrGoal, synonyms: [] }
+          : { target: ivrGoal.target, synonyms: ivrGoal.synonyms || [] };
         await this.redis.setex(
           `call:${call.sid}:ivr:goal`,
           7200, // 2 hours
@@ -103,5 +103,16 @@ export class VoiceService {
     // disabled type check because response is from twilio
     //eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return twiml.toString();
+  }
+
+  async hangupCall(callSid: string): Promise<boolean> {
+    try {
+      this.logger.log(`Hanging up call ${callSid}`);
+      await this.twilioClient.calls(callSid).update({ status: 'completed' });
+      return true;
+    } catch (error) {
+      this.logger.error(`Failed to hang up call ${callSid}: ${error.message}`);
+      return false;
+    }
   }
 }

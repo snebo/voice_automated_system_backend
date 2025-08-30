@@ -1,0 +1,447 @@
+{
+  "info": {
+    "name": "Voice Service Backend API",
+    "description": "Complete API collection for the Voice Service Backend with IVR capabilities",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "callSid",
+      "value": "",
+      "type": "string",
+      "description": "Store the Twilio Call SID from responses"
+    },
+    {
+      "key": "callId",
+      "value": "",
+      "type": "string",
+      "description": "Store the internal Call ID from responses"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Status",
+      "item": [
+        {
+          "name": "Root Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": ["{{baseUrl}}"],
+              "path": [""]
+            },
+            "description": "Basic root endpoint that returns a hello message"
+          }
+        },
+        {
+          "name": "Service Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/healthz",
+              "host": ["{{baseUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Returns service health status with timestamp"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Call Management",
+      "item": [
+        {
+          "name": "Start Outbound Call - Basic",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates a basic outbound call without hospital or IVR goal"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "    if (response.callId) {",
+                  "        pm.collectionVariables.set('callId', response.callId);",
+                  "        console.log('Call ID stored:', response.callId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start Outbound Call - With Hospital",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"St. Mary's Hospital\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates outbound call with hospital name for personalized greeting"
+          }
+        },
+        {
+          "name": "Start Outbound Call - With IVR Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"General Hospital\",\n  \"ivrGoal\": {\n    \"target\": \"billing\",\n    \"synonyms\": [\"accounts\", \"payment\", \"invoice\"]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Initiates outbound call with IVR goal for targeted navigation. The goal affects both the AI's session instructions (making it focus on reaching that specific department) AND helps the IVR system prioritize menu options when multiple matches are found."
+          }
+        },
+        {
+          "name": "Start Call - Simple String Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"Regional Medical Center\",\n  \"ivrGoal\": \"head of recruiting\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with simple string goal. Stephanie will focus on reaching the 'head of recruiting' specifically."
+          }
+        },
+        {
+          "name": "Start Call - Medical Doctor Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"City Hospital\",\n  \"ivrGoal\": \"medical doctor\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with goal to reach a medical doctor. Simple string format automatically handled."
+          }
+        },
+        {
+          "name": "Start Call - Complex Object Goal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"+1234567890\",\n  \"hospital\": \"Regional Medical Center\",\n  \"ivrGoal\": {\n    \"target\": \"operator\",\n    \"synonyms\": [\"agent\", \"representative\", \"human\", \"person\"]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calls/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["calls", "start"]
+            },
+            "description": "Start call with complex goal object including synonyms. This format provides more control for IVR navigation and allows multiple ways to express the same goal."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Twilio Webhooks",
+      "item": [
+        {
+          "name": "Voice Answer Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "CA1234567890abcdef1234567890abcdef",
+                  "description": "Twilio Call SID"
+                },
+                {
+                  "key": "AccountSid",
+                  "value": "AC1234567890abcdef1234567890abcdef",
+                  "description": "Twilio Account SID"
+                },
+                {
+                  "key": "From",
+                  "value": "+1234567890",
+                  "description": "Caller phone number"
+                },
+                {
+                  "key": "To",
+                  "value": "+0987654321",
+                  "description": "Called phone number"
+                },
+                {
+                  "key": "CallStatus",
+                  "value": "in-progress",
+                  "description": "Call status"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/voice/answer",
+              "host": ["{{baseUrl}}"],
+              "path": ["voice", "answer"]
+            },
+            "description": "Twilio webhook endpoint called when call is answered. Returns TwiML to connect to WebSocket stream."
+          }
+        }
+      ]
+    },
+    {
+      "name": "IVR Testing",
+      "item": [
+        {
+          "name": "Simulate ASR Transcript - Final",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"text\": \"I need to speak to billing please\",\n  \"type\": \"final\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-transcript"]
+            },
+            "description": "Simulate a final ASR transcript for testing IVR responses"
+          }
+        },
+        {
+          "name": "Simulate ASR Transcript - Partial",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"text\": \"I need to speak\",\n  \"type\": \"partial\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-transcript"]
+            },
+            "description": "Simulate a partial ASR transcript for testing IVR state transitions"
+          }
+        },
+        {
+          "name": "Simulate DTMF Input",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"callSid\": \"CA1234567890abcdef1234567890abcdef\",\n  \"digit\": \"1\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/simulate-dtmf",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "simulate-dtmf"]
+            },
+            "description": "Simulate DTMF digit input for testing IVR navigation"
+          }
+        },
+        {
+          "name": "Get IVR Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/test/ivr/status/CA1234567890abcdef1234567890abcdef",
+              "host": ["{{baseUrl}}"],
+              "path": ["test", "ivr", "status", "CA1234567890abcdef1234567890abcdef"]
+            },
+            "description": "Get the current IVR status and history for a specific call"
+          }
+        },
+        {
+          "name": "Test Common IVR Prompts",
+          "item": [
+            {
+              "name": "Test 'Billing Department'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"I'd like to speak with the billing department\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            },
+            {
+              "name": "Test 'Technical Support'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"I need technical support\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            },
+            {
+              "name": "Test 'Operator'",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"callSid\": \"{{callSid}}\",\n  \"text\": \"Can I speak to a real person please\",\n  \"type\": \"final\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/test/ivr/simulate-transcript",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["test", "ivr", "simulate-transcript"]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Environment Setup",
+      "item": [
+        {
+          "name": "Set Test Call SID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('callSid', 'CA' + Math.random().toString(36).substring(2, 34));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/healthz",
+              "host": ["{{baseUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Run this to generate a test Call SID for testing"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -258,6 +258,10 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Get hospital name from call record
       const hospital = await this.voiceService.getHospitalFromCall(callSid);
       
+      // Get IVR goal if set
+      const goalJson = await this.redis.get(`call:${callSid}:ivr:goal`);
+      const goal = goalJson ? JSON.parse(goalJson) : undefined;
+      
       // Check if this is a stream restart (for IVR)
       const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
       const previousStreamSid = await this.redis.get(`call:${callSid}:previousStreamSid`);
@@ -282,8 +286,8 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
           await this.realtimeClient.switchStream(callSid, previousStreamSid, streamSid);
         }
       } else {
-        // Start new OpenAI Realtime session with hospital context (first connection)
-        await this.realtimeClient.start(callSid, streamSid, hospital);
+        // Start new OpenAI Realtime session with hospital context and goal (first connection)
+        await this.realtimeClient.start(callSid, streamSid, hospital, goal);
       }
       
       // Store current stream as previous for next restart
