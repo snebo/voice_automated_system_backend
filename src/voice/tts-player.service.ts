@@ -71,32 +71,46 @@ export class TtsPlayerService {
 
         // Pop next chunk from queue only if WebSocket is ready
         const queueKey = `call:${callSid}:tts:q`;
-        let chunk;
         
-        try {
-          chunk = await this.redis.lpop(queueKey);
-        } catch (error) {
-          this.logger.error(`Redis lpop failed for stream ${streamSid}: ${error.message}`);
-          // Continue without chunk to avoid stopping the loop
-        }
-
-        if (chunk) {
+        // Process up to 2 chunks per iteration if queue is backing up
+        let chunksProcessed = 0;
+        const maxChunksPerIteration = 2;
+        
+        while (chunksProcessed < maxChunksPerIteration) {
+          let chunk;
+          
           try {
-            // Send media frame to Twilio - WebSocket state already verified
-            const mediaMessage: TwilioMediaOutEvent = {
-              event: 'media',
-              streamSid,
-              media: {
-                payload: chunk, // Already base64 encoded μ-law
-              },
-            };
-
-            ws.send(JSON.stringify(mediaMessage));
+            chunk = await this.redis.lpop(queueKey);
           } catch (error) {
-            this.logger.error(`Failed to send WebSocket message for stream ${streamSid}: ${error.message}`);
-            // Continue to avoid stopping playback for transient errors
+            this.logger.error(`Redis lpop failed for stream ${streamSid}: ${error.message}`);
+            break; // Exit while loop on error
           }
-        } else {
+
+          if (chunk) {
+            try {
+              // Send media frame to Twilio - WebSocket state already verified
+              const mediaMessage: TwilioMediaOutEvent = {
+                event: 'media',
+                streamSid,
+                media: {
+                  payload: chunk, // Already base64 encoded μ-law
+                },
+              };
+
+              ws.send(JSON.stringify(mediaMessage));
+              chunksProcessed++;
+            } catch (error) {
+              this.logger.error(`Failed to send WebSocket message for stream ${streamSid}: ${error.message}`);
+              break; // Exit while loop on send error
+            }
+          } else {
+            // No more chunks in queue, exit while loop
+            break;
+          }
+        }
+        
+        // After processing chunks, check if queue is empty
+        if (chunksProcessed === 0) {
           // Queue is empty, check if we should mark playing as false
           try {
             const flags = await this.redis.getJson<any>(`call:${callSid}:flags`);

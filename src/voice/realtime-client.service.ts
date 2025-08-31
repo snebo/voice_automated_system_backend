@@ -218,9 +218,13 @@ Key behaviors:
 - With humans, always converse naturally and be patient
 - When speaking with a receptionist, gather the contact person's name, title, extension, and email before transfers  
 - Confirm details by repeating back names and numbers
-- IMPORTANT: When you successfully obtain target contact information (name + title + at least one contact method), immediately call the contact_extracted function
-- Be persistent and patient - your goal is to reach the ${goal?.target || 'decision maker'}, not just any employee
-- If someone answers the phone (like a receptionist), they are NOT your target - you need contact info for the ${goal?.target || 'decision maker'}
+- IMPORTANT: Call the contact_extracted function when you get ANY contact info that can help reach your target (including receptionists who can transfer you)
+- Examples of when to call contact_extracted:
+  * "Charles at extension 342" → Call function with name="Charles", title="receptionist", extension="342"
+  * "Derek in engineering" → Call function with name="Derek", department="engineering"
+  * "Line 342 for the receptionist" → Call function with title="receptionist", extension="342"
+- Be persistent and patient - your goal is to reach the ${goal?.target || 'decision maker'}
+- Even intermediate contacts (receptionists, assistants) should be extracted if they can help you reach your target
 - Don't end the call for ambiguous responses like "okay", "sure", "so okay" - these often mean they're thinking or considering
 - Only end the call if: 1) You get explicit goodbye/ending phrases OR 2) You successfully extract target contact info OR 3) Explicitly told the target person is permanently unavailable
 - If someone says they "can't help", ask: "Could you direct me to someone who might be able to help with ${goal?.target || 'this'}?"
@@ -809,6 +813,14 @@ IMPORTANT CONVERSATION RULES:
       case 'response.audio.delta':
         // Handle TTS audio chunks (direct g711_ulaw format, ready for Twilio)
         if (message.delta) {
+          // Track first audio chunk for timing
+          if (!session.responseInProgress) {
+            session.responseInProgress = true;
+            this.logger.log(
+              `🔊 Audio streaming STARTED for response on call ${callSid}`
+            );
+          }
+          
           // Check if we're in IVR mode - if so, suppress OpenAI responses
           const ivrModeTts = await this.redis.get(
             `call:${session.callSid}:ivr:mode`,
@@ -834,6 +846,15 @@ IMPORTANT CONVERSATION RULES:
         break;
 
       case 'response.audio.done':
+        // Mark audio streaming complete
+        if (session.responseInProgress) {
+          session.responseInProgress = false;
+          this.logger.log(
+            `🔊 Audio streaming COMPLETED for response on call ${callSid}`
+          );
+        }
+        break;
+        
       case 'response.audio_transcript.delta':
         // Removed verbose response logging
         break;
@@ -878,14 +899,56 @@ IMPORTANT CONVERSATION RULES:
         // Check if AI is ending the call
         if (aiTranscript && this.shouldEndCall(aiTranscript)) {
           this.logger.log(`🔚 AI ending call ${callSid}: "${aiTranscript}"`);
-          // Delay hangup slightly to let the message finish playing
+          
+          // Check if audio is still streaming
+          if (session.responseInProgress) {
+            this.logger.warn(
+              `⚠️ HANGUP SCHEDULED WHILE AUDIO STILL STREAMING for call ${callSid}!`
+            );
+          }
+          
+          // Delay hangup to let the message finish playing
+          // Increased delay for longer goodbye messages
+          const hangupDelay = 4000; // 4 seconds instead of 2
+          this.logger.log(`Scheduling hangup in ${hangupDelay}ms`);
+          
           setTimeout(async () => {
-            await this.voiceService.hangupCall(session.callSid);
-          }, 2000);
+            // Double-check if audio is done before hanging up
+            if (session.responseInProgress) {
+              this.logger.warn(
+                `⚠️ AUDIO STILL STREAMING at hangup time for call ${callSid}, waiting more...`
+              );
+              // Wait another 2 seconds
+              setTimeout(async () => {
+                await this.voiceService.hangupCall(session.callSid);
+              }, 2000);
+            } else {
+              await this.voiceService.hangupCall(session.callSid);
+            }
+          }, hangupDelay);
         }
         break;
 
+      case 'response.function_call_arguments.started':
+        // Log function call start
+        this.logger.log(
+          `📞 Function call STARTED for ${callSid}: ${message.name} (call_id: ${message.call_id})`
+        );
+        break;
+
+      case 'response.function_call_arguments.delta':
+        // Log function call arguments being built (use debug to avoid spam)
+        this.logger.debug(
+          `📞 Function call delta for ${callSid}: ${message.delta}`
+        );
+        break;
+
       case 'response.function_call_arguments.done':
+        // Log ALL function call completions
+        this.logger.log(
+          `📞 Function call COMPLETED for ${callSid}: ${message.name} with arguments: ${message.arguments}`
+        );
+        
         // Handle function call completion
         if (message.call_id && message.name === 'contact_extracted') {
           try {
@@ -988,15 +1051,22 @@ IMPORTANT CONVERSATION RULES:
       const queueKey = `call:${callSid}:tts:q`;
       const queueLength = await this.redis.llen(queueKey);
 
-      // Increased cap to 60 frames (~1200ms) to handle longer phrases
-      if (queueLength < 60) {
+      // Increased cap to 100 frames (~2000ms) to handle longer phrases
+      if (queueLength < 100) {
         await this.redis.rpush(queueKey, muLawBase64);
+        
+        // Log when queue is getting full
+        if (queueLength > 80) {
+          this.logger.warn(
+            `TTS queue getting full for call ${callSid}: ${queueLength} frames`
+          );
+        }
       } else {
         // Drop oldest frames if queue is too long, but log more details
         await this.redis.lpop(queueKey);
         await this.redis.rpush(queueKey, muLawBase64);
-        this.logger.warn(
-          `TTS queue overflow for call ${callSid} at ${queueLength} frames, dropping oldest frame`,
+        this.logger.error(
+          `❌ TTS QUEUE OVERFLOW for call ${callSid} at ${queueLength} frames - AUDIO WILL BE CUT OFF!`,
         );
         
         // If consistently overflowing, there may be a playback issue
