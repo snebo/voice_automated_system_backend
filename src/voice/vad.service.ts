@@ -237,7 +237,7 @@ export class VadService {
       return;
     }
 
-    const bargeInThreshold = session.config.startThreshold * 2.5; // Increased from 1.5 to 2.5
+    const bargeInThreshold = session.config.startThreshold * 4.0; // Further increased from 2.5 to 4.0 to prevent false barge-ins
     const now = Date.now();
 
     // Check if user is speaking while bot is playing
@@ -251,8 +251,8 @@ export class VadService {
         return; // Don't trigger yet, wait for hysteresis
       }
 
-      // Check if we've exceeded hysteresis duration (200ms)
-      if (now - session.bargeInStartTime >= 200) {
+      // Check if we've exceeded hysteresis duration (500ms)
+      if (now - session.bargeInStartTime >= 500) {
         this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
 
         // Clear any pending silence timer since user is speaking again
