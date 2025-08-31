@@ -19,17 +19,25 @@ export class RedisService implements OnModuleDestroy {
       // Parse Redis URL for Redis Cloud compatibility
       try {
         const url = new URL(redisUrl);
+        const isSecure = url.protocol === 'rediss:';
+        
         redisConfig = {
           host: url.hostname,
           port: parseInt(url.port) || 6379,
           username: url.username || 'default',  // Redis Cloud requires username
           password: url.password,
+          // Enable TLS for Redis Cloud (rediss:// or when using standard Redis Cloud port)
+          ...(isSecure || url.port === '19232' ? {
+            tls: {
+              rejectUnauthorized: false  // Redis Cloud uses self-signed certificates
+            }
+          } : {}),
           retryStrategy: (times: number) => {
             const delay = Math.min(times * 50, 2000);
             return delay;
           },
         };
-        this.logger.log(`Connecting to Redis at ${url.hostname}:${url.port} with username: ${url.username || 'default'}`);
+        this.logger.log(`Connecting to Redis at ${url.hostname}:${url.port} with username: ${url.username || 'default'}${isSecure || url.port === '19232' ? ' (TLS enabled)' : ''}`);
       } catch (error) {
         this.logger.error('Failed to parse REDIS_URL:', error);
         throw error;
