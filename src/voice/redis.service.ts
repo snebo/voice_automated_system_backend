@@ -2,6 +2,11 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis, { Redis as RedisClient, RedisOptions } from 'ioredis';
 
+function isTlsPort(port: number) {
+  // Redis Cloud examples often use 10000-20000 range; 19232 in your case.
+  return port !== 6379; // crude but catches the common mismatch quickly
+}
+
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
@@ -9,27 +14,39 @@ export class RedisService implements OnModuleDestroy {
   private readonly pubClient: RedisClient;
   private readonly subClient: RedisClient;
 
-  constructor(private readonly configService: ConfigService) {
-    const redisUrl = this.configService.get<string>('REDIS_URL');
-
+  constructor(private readonly config: ConfigService) {
+    const envUrl = this.config.get<string>('REDIS_URL');
     let redisConfig: RedisOptions;
 
-    if (redisUrl) {
-      const url = new URL(redisUrl);
-      const isTLS = url.protocol === 'rediss:';
+    if (envUrl) {
+      const url = new URL(envUrl);
+      const host = url.hostname;
+      const port = url.port ? parseInt(url.port, 10) : 6379;
+      const scheme = url.protocol.replace(':', ''); // 'redis' | 'rediss'
+      const isTLS = scheme === 'rediss';
 
-      // Build options from the URL
+      // --- Guardrails: fail fast on mixed mode ---
+      if (isTLS && port === 6379) {
+        throw new Error(
+          `REDIS_URL uses TLS (rediss://) but points to port 6379 (plain). Fix REDIS_URL or port. Got: ${envUrl}`,
+        );
+      }
+      if (!isTLS && isTlsPort(port)) {
+        throw new Error(
+          `REDIS_URL uses plain (redis://) but points to a non-standard TLS port (${port}). Use rediss:// for TLS. Got: ${envUrl}`,
+        );
+      }
+
       redisConfig = {
-        host: url.hostname,
-        port: url.port ? parseInt(url.port, 10) : 6379,
-        username: url.username || undefined, // Redis Cloud uses "default"
+        host,
+        port,
+        username: url.username || undefined, // e.g. 'default' for Redis Cloud
         password: url.password || undefined,
-        // Enable TLS only for rediss://
         ...(isTLS
           ? {
               tls: {
-                // Ensure SNI matches when providers front with a proxy
-                servername: url.hostname,
+                // SNI set to host avoids some provider proxy issues
+                servername: host,
               },
             }
           : {}),
@@ -37,15 +54,14 @@ export class RedisService implements OnModuleDestroy {
       };
 
       this.logger.log(
-        `Connecting to Redis ${isTLS ? '(TLS)' : '(plain)'} at ${redisConfig.host}:${redisConfig.port}` +
+        `Connecting to Redis ${isTLS ? '(TLS)' : '(plain)'} at ${host}:${port}` +
           (redisConfig.username ? ` as ${redisConfig.username}` : ''),
       );
     } else {
-      // Local/dev fallback via discrete vars
-      const host = this.configService.get<string>('REDIS_HOST', 'localhost');
-      const port = this.configService.get<number>('REDIS_PORT', 6379);
-      const password =
-        this.configService.get<string>('REDIS_PASSWORD') || undefined;
+      // Local/dev fallback (plain TCP unless you set REDIS_URL)
+      const host = this.config.get<string>('REDIS_HOST', 'localhost');
+      const port = this.config.get<number>('REDIS_PORT', 6379);
+      const password = this.config.get<string>('REDIS_PASSWORD') || undefined;
 
       redisConfig = {
         host,
@@ -57,13 +73,13 @@ export class RedisService implements OnModuleDestroy {
       this.logger.log(`Connecting to local/dev Redis at ${host}:${port}`);
     }
 
-    // Base connection + duplicates for pub/sub
+    // Base + duplicates so options stay identical for pub/sub
     const base = new Redis(redisConfig);
     this.kvClient = base;
     this.pubClient = base.duplicate();
     this.subClient = base.duplicate();
 
-    // Error handlers
+    // Errors
     this.kvClient.on('error', (err) =>
       this.logger.error('KV Redis error:', err),
     );
@@ -85,30 +101,21 @@ export class RedisService implements OnModuleDestroy {
     ]);
   }
 
-  // --- Key-Value operations ---
-  async set(key: string, value: string, expirySeconds?: number): Promise<void> {
-    if (expirySeconds) {
-      await this.kvClient.set(key, value, 'EX', expirySeconds);
-    } else {
-      await this.kvClient.set(key, value);
-    }
+  // --- helpers unchanged ---
+  async set(key: string, value: string, expirySeconds?: number) {
+    if (expirySeconds) await this.kvClient.set(key, value, 'EX', expirySeconds);
+    else await this.kvClient.set(key, value);
   }
-
-  async get(key: string): Promise<string | null> {
+  async get(key: string) {
     return this.kvClient.get(key);
   }
-
-  async del(key: string | string[]): Promise<number> {
+  async del(key: string | string[]) {
     const keys = Array.isArray(key) ? key : [key];
-    if (!keys.length) return 0;
-    return this.kvClient.del(...keys);
+    return keys.length ? this.kvClient.del(...keys) : 0;
   }
-
-  async exists(key: string): Promise<boolean> {
+  async exists(key: string) {
     return (await this.kvClient.exists(key)) === 1;
   }
-
-  // --- List operations (queue helpers) ---
   async lpush(key: string, ...values: string[]) {
     return this.kvClient.lpush(key, ...values);
   }
@@ -130,12 +137,9 @@ export class RedisService implements OnModuleDestroy {
   async lrange(key: string, start: number, stop: number) {
     return this.kvClient.lrange(key, start, stop);
   }
-
-  // --- Pub/Sub ---
   async publish(channel: string, message: string) {
     return this.pubClient.publish(channel, message);
   }
-
   async subscribe(
     channel: string | string[],
     callback: (channel: string, message: string) => void,
@@ -146,7 +150,6 @@ export class RedisService implements OnModuleDestroy {
       if (channels.includes(ch)) callback(ch, msg);
     });
   }
-
   async unsubscribe(channel?: string | string[]) {
     if (channel) {
       const channels = Array.isArray(channel) ? channel : [channel];
@@ -155,13 +158,9 @@ export class RedisService implements OnModuleDestroy {
       await this.subClient.unsubscribe();
     }
   }
-
-  // --- Blocking pop ---
   async blpop(key: string, timeout: number) {
     return this.kvClient.blpop(key, timeout);
   }
-
-  // --- Other helpers ---
   async setex(key: string, seconds: number, value: string) {
     await this.kvClient.setex(key, seconds, value);
   }
@@ -171,8 +170,6 @@ export class RedisService implements OnModuleDestroy {
   async expire(key: string, seconds: number) {
     return (await this.kvClient.expire(key, seconds)) === 1;
   }
-
-  // --- JSON helpers ---
   async setJson(key: string, value: any, expirySeconds?: number) {
     await this.set(key, JSON.stringify(value), expirySeconds);
   }
@@ -181,8 +178,8 @@ export class RedisService implements OnModuleDestroy {
     if (!value) return null;
     try {
       return JSON.parse(value) as T;
-    } catch (error) {
-      this.logger.error(`Failed to parse JSON for key ${key}:`, error);
+    } catch (e) {
+      this.logger.error(`Failed to parse JSON for key ${key}:`, e);
       return null;
     }
   }
