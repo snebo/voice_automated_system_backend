@@ -15,6 +15,9 @@ lerna-debug.log*
 # OS
 .DS_Store
 
+# Database
+db_dump.bak
+
 # Tests
 /coverage
 /.nyc_output
@@ -46,6 +49,7 @@ lerna-debug.log*
 # temp directory
 .temp
 .tmp
+project.md
 
 # Runtime data
 pids
