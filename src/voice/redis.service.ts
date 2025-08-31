@@ -1,65 +1,69 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import Redis from 'ioredis';
+import Redis, { Redis as RedisClient, RedisOptions } from 'ioredis';
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
-  private readonly kvClient: Redis;
-  private readonly pubClient: Redis;
-  private readonly subClient: Redis;
+  private readonly kvClient: RedisClient;
+  private readonly pubClient: RedisClient;
+  private readonly subClient: RedisClient;
 
   constructor(private readonly configService: ConfigService) {
-    // Check if REDIS_URL is provided (for production environments)
     const redisUrl = this.configService.get<string>('REDIS_URL');
-    
-    let redisConfig: any;
-    
+
+    let redisConfig: RedisOptions;
+
     if (redisUrl) {
-      // Parse Redis URL for Redis Cloud compatibility
-      try {
-        const url = new URL(redisUrl);
-        const isSecure = url.protocol === 'rediss:';
-        
-        redisConfig = {
-          host: url.hostname,
-          port: parseInt(url.port) || 6379,
-          username: url.username || 'default',  // Redis Cloud requires username
-          password: url.password,
-          // Enable TLS for Redis Cloud (rediss:// or when using standard Redis Cloud port)
-          ...(isSecure || url.port === '19232' ? {
-            tls: {
-              rejectUnauthorized: false  // Redis Cloud uses self-signed certificates
-            }
-          } : {}),
-          retryStrategy: (times: number) => {
-            const delay = Math.min(times * 50, 2000);
-            return delay;
-          },
-        };
-        this.logger.log(`Connecting to Redis at ${url.hostname}:${url.port} with username: ${url.username || 'default'}${isSecure || url.port === '19232' ? ' (TLS enabled)' : ''}`);
-      } catch (error) {
-        this.logger.error('Failed to parse REDIS_URL:', error);
-        throw error;
-      }
-    } else {
-      // Fall back to individual config (for local development)
+      const url = new URL(redisUrl);
+      const isTLS = url.protocol === 'rediss:';
+
+      // Build options from the URL
       redisConfig = {
-        host: this.configService.get<string>('REDIS_HOST', 'localhost'),
-        port: this.configService.get<number>('REDIS_PORT', 6379),
-        password: this.configService.get<string>('REDIS_PASSWORD'),
-        retryStrategy: (times: number) => {
-          const delay = Math.min(times * 50, 2000);
-          return delay;
-        },
+        host: url.hostname,
+        port: url.port ? parseInt(url.port, 10) : 6379,
+        username: url.username || undefined, // Redis Cloud uses "default"
+        password: url.password || undefined,
+        // Enable TLS only for rediss://
+        ...(isTLS
+          ? {
+              tls: {
+                // Ensure SNI matches when providers front with a proxy
+                servername: url.hostname,
+              },
+            }
+          : {}),
+        retryStrategy: (times) => Math.min(times * 50, 2000),
       };
+
+      this.logger.log(
+        `Connecting to Redis ${isTLS ? '(TLS)' : '(plain)'} at ${redisConfig.host}:${redisConfig.port}` +
+          (redisConfig.username ? ` as ${redisConfig.username}` : ''),
+      );
+    } else {
+      // Local/dev fallback via discrete vars
+      const host = this.configService.get<string>('REDIS_HOST', 'localhost');
+      const port = this.configService.get<number>('REDIS_PORT', 6379);
+      const password =
+        this.configService.get<string>('REDIS_PASSWORD') || undefined;
+
+      redisConfig = {
+        host,
+        port,
+        password,
+        retryStrategy: (times) => Math.min(times * 50, 2000),
+      };
+
+      this.logger.log(`Connecting to local/dev Redis at ${host}:${port}`);
     }
 
-    this.kvClient = new Redis(redisConfig);
-    this.pubClient = new Redis(redisConfig);
-    this.subClient = new Redis(redisConfig);
+    // Base connection + duplicates for pub/sub
+    const base = new Redis(redisConfig);
+    this.kvClient = base;
+    this.pubClient = base.duplicate();
+    this.subClient = base.duplicate();
 
-    // Set up error handlers
+    // Error handlers
     this.kvClient.on('error', (err) =>
       this.logger.error('KV Redis error:', err),
     );
@@ -81,7 +85,7 @@ export class RedisService implements OnModuleDestroy {
     ]);
   }
 
-  // Key-Value operations
+  // --- Key-Value operations ---
   async set(key: string, value: string, expirySeconds?: number): Promise<void> {
     if (expirySeconds) {
       await this.kvClient.set(key, value, 'EX', expirySeconds);
@@ -96,65 +100,54 @@ export class RedisService implements OnModuleDestroy {
 
   async del(key: string | string[]): Promise<number> {
     const keys = Array.isArray(key) ? key : [key];
-    if (keys.length === 0) return 0;
+    if (!keys.length) return 0;
     return this.kvClient.del(...keys);
   }
 
   async exists(key: string): Promise<boolean> {
-    const result = await this.kvClient.exists(key);
-    return result === 1;
+    return (await this.kvClient.exists(key)) === 1;
   }
 
-  // List operations for TTS queue
-  async lpush(key: string, ...values: string[]): Promise<number> {
+  // --- List operations (queue helpers) ---
+  async lpush(key: string, ...values: string[]) {
     return this.kvClient.lpush(key, ...values);
   }
-
-  async rpush(key: string, ...values: string[]): Promise<number> {
+  async rpush(key: string, ...values: string[]) {
     return this.kvClient.rpush(key, ...values);
   }
-
-  async lpop(key: string): Promise<string | null> {
+  async lpop(key: string) {
     return this.kvClient.lpop(key);
   }
-
-  async rpop(key: string): Promise<string | null> {
+  async rpop(key: string) {
     return this.kvClient.rpop(key);
   }
-
-  async llen(key: string): Promise<number> {
+  async llen(key: string) {
     return this.kvClient.llen(key);
   }
-
-  async ltrim(key: string, start: number, stop: number): Promise<void> {
+  async ltrim(key: string, start: number, stop: number) {
     await this.kvClient.ltrim(key, start, stop);
   }
-
-  async lrange(key: string, start: number, stop: number): Promise<string[]> {
+  async lrange(key: string, start: number, stop: number) {
     return this.kvClient.lrange(key, start, stop);
   }
 
-  // Pub/Sub operations
-  async publish(channel: string, message: string): Promise<number> {
+  // --- Pub/Sub ---
+  async publish(channel: string, message: string) {
     return this.pubClient.publish(channel, message);
   }
 
   async subscribe(
     channel: string | string[],
     callback: (channel: string, message: string) => void,
-  ): Promise<void> {
+  ) {
     const channels = Array.isArray(channel) ? channel : [channel];
-
     await this.subClient.subscribe(...channels);
-
     this.subClient.on('message', (ch, msg) => {
-      if (channels.includes(ch)) {
-        callback(ch, msg);
-      }
+      if (channels.includes(ch)) callback(ch, msg);
     });
   }
 
-  async unsubscribe(channel?: string | string[]): Promise<void> {
+  async unsubscribe(channel?: string | string[]) {
     if (channel) {
       const channels = Array.isArray(channel) ? channel : [channel];
       await this.subClient.unsubscribe(...channels);
@@ -163,38 +156,27 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  // Blocking pop with timeout (useful for TTS queue)
-  async blpop(key: string, timeout: number): Promise<[string, string] | null> {
-    const result = await this.kvClient.blpop(key, timeout);
-    return result;
+  // --- Blocking pop ---
+  async blpop(key: string, timeout: number) {
+    return this.kvClient.blpop(key, timeout);
   }
 
-  // Set with expiry
-  async setex(key: string, seconds: number, value: string): Promise<void> {
+  // --- Other helpers ---
+  async setex(key: string, seconds: number, value: string) {
     await this.kvClient.setex(key, seconds, value);
   }
-
-  // Increment counter
-  async incr(key: string): Promise<number> {
+  async incr(key: string) {
     return this.kvClient.incr(key);
   }
-
-  // Set expiry on existing key
-  async expire(key: string, seconds: number): Promise<boolean> {
-    const result = await this.kvClient.expire(key, seconds);
-    return result === 1;
+  async expire(key: string, seconds: number) {
+    return (await this.kvClient.expire(key, seconds)) === 1;
   }
 
-  // JSON helpers
-  async setJson(
-    key: string,
-    value: any,
-    expirySeconds?: number,
-  ): Promise<void> {
+  // --- JSON helpers ---
+  async setJson(key: string, value: any, expirySeconds?: number) {
     await this.set(key, JSON.stringify(value), expirySeconds);
   }
-
-  async getJson<T = any>(key: string): Promise<T | null> {
+  async getJson<T = any>(key: string) {
     const value = await this.get(key);
     if (!value) return null;
     try {
