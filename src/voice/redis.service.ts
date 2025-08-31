@@ -2,10 +2,8 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis, { Redis as RedisClient, RedisOptions } from 'ioredis';
 
-function isTlsPort(port: number) {
-  // Redis Cloud examples often use 10000-20000 range; 19232 in your case.
-  return port !== 6379; // crude but catches the common mismatch quickly
-}
+// Removed automatic TLS detection based on port
+// Let the protocol (redis:// vs rediss://) determine TLS usage
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
@@ -25,17 +23,10 @@ export class RedisService implements OnModuleDestroy {
       const scheme = url.protocol.replace(':', ''); // 'redis' | 'rediss'
       const isTLS = scheme === 'rediss';
 
-      // --- Guardrails: fail fast on mixed mode ---
-      if (isTLS && port === 6379) {
-        throw new Error(
-          `REDIS_URL uses TLS (rediss://) but points to port 6379 (plain). Fix REDIS_URL or port. Got: ${envUrl}`,
-        );
-      }
-      if (!isTLS && isTlsPort(port)) {
-        throw new Error(
-          `REDIS_URL uses plain (redis://) but points to a non-standard TLS port (${port}). Use rediss:// for TLS. Got: ${envUrl}`,
-        );
-      }
+      // Log the connection details for debugging
+      this.logger.log(
+        `Redis URL parsed - Protocol: ${scheme}, Host: ${host}, Port: ${port}, TLS: ${isTLS}`,
+      );
 
       redisConfig = {
         host,
