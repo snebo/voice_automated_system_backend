@@ -121,8 +121,14 @@ export class VoiceService {
 
     // Connect directly to stream - OpenAI will handle the greeting
     const connect = twiml.connect();
+    const wsHost = process.env.HOST || 'localhost:3000';
+    const wsUrl = wsHost.includes('localhost')
+      ? `ws://${wsHost}/voice/stream`
+      : `wss://${wsHost}/voice/stream`;
+
+    this.logger.log(`WebSocket URL for TwiML: ${wsUrl}`);
     connect.stream({
-      url: `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`,
+      url: wsUrl,
     });
 
     // disabled type check because response is from twilio

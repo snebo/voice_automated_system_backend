@@ -33,27 +33,15 @@ async function bootstrap() {
     logger: logLevels,
   });
   
-  // Enable CORS for frontend development and production
-  const corsOrigins = ['http://localhost:3001', 'http://localhost:3000'];
-  
-  // Add production frontend URL if specified
-  const frontendUrl = process.env.FRONTEND_URL;
-  if (frontendUrl) {
-    corsOrigins.push(frontendUrl);
+  // Enable CORS only for local development
+  if (process.env.NODE_ENV !== 'production') {
+    app.enableCors({
+      origin: ['http://localhost:3001', 'http://localhost:3000'],
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    });
   }
-  
-  // Add any additional allowed origins from environment
-  const allowedOrigins = process.env.ALLOWED_ORIGINS;
-  if (allowedOrigins) {
-    corsOrigins.push(...allowedOrigins.split(',').map(origin => origin.trim()));
-  }
-  
-  app.enableCors({
-    origin: process.env.CORS_ORIGIN === '*' ? true : corsOrigins,
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  });
   
   app.useWebSocketAdapter(new WsAdapter(app));
   await app.listen(process.env.PORT ?? 3000);
