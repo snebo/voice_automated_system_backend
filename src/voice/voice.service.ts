@@ -116,7 +116,7 @@ export class VoiceService {
     }
   }
 
-  generateAnswerTwiML(hospital?: string): string {
+  generateAnswerTwiML(_hospital?: string): string {
     const twiml = new twilio.twiml.VoiceResponse();
 
     // Connect directly to stream - OpenAI will handle the greeting

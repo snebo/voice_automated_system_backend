@@ -40,11 +40,14 @@ export class ContactExtractionService {
   /**
    * Extract contact information from a completed call's transcript
    */
-  async extractContactsFromCall(callId: string): Promise<ContactExtractionResult> {
+  async extractContactsFromCall(
+    callId: string,
+  ): Promise<ContactExtractionResult> {
     try {
       // Get the full call transcript
-      const transcriptData = await this.transcriptService.getCallTranscript(callId);
-      
+      const transcriptData =
+        await this.transcriptService.getCallTranscript(callId);
+
       if (transcriptData.transcriptTurns.length === 0) {
         return {
           contacts: [],
@@ -54,16 +57,24 @@ export class ContactExtractionService {
       }
 
       // Format transcript for AI processing
-      const formattedTranscript = this.formatTranscriptForExtraction(transcriptData.transcriptTurns);
-      
+      const formattedTranscript = this.formatTranscriptForExtraction(
+        transcriptData.transcriptTurns,
+      );
+
       // Call OpenAI to extract contacts
-      const extractionResult = await this.callOpenAIForExtraction(formattedTranscript);
-      
-      this.logger.log(`Extracted ${extractionResult.contacts.length} contacts for call ${callId}`);
-      
+      const extractionResult =
+        await this.callOpenAIForExtraction(formattedTranscript);
+
+      this.logger.log(
+        `Extracted ${extractionResult.contacts.length} contacts for call ${callId}`,
+      );
+
       return extractionResult;
     } catch (error) {
-      this.logger.error(`Failed to extract contacts for call ${callId}:`, error);
+      this.logger.error(
+        `Failed to extract contacts for call ${callId}:`,
+        error,
+      );
       return {
         contacts: [],
         extractionSuccess: false,
@@ -75,14 +86,17 @@ export class ContactExtractionService {
   /**
    * Save extracted contacts to the call record
    */
-  async saveContactsToCall(callId: string, extractionResult: ContactExtractionResult): Promise<void> {
+  async saveContactsToCall(
+    callId: string,
+    extractionResult: ContactExtractionResult,
+  ): Promise<void> {
     try {
       const prisma = this.coldStartService.getPrismaClient();
-      
+
       const contactsData = {
         extractedAt: new Date().toISOString(),
         extractionSuccess: extractionResult.extractionSuccess,
-        contacts: extractionResult.contacts.map(contact => ({
+        contacts: extractionResult.contacts.map((contact) => ({
           name: contact.name || null,
           title: contact.title || null,
           department: contact.department || null,
@@ -97,12 +111,14 @@ export class ContactExtractionService {
 
       await prisma.call.update({
         where: { id: callId },
-        data: { 
+        data: {
           contacts: contactsData as any,
         },
       });
 
-      this.logger.log(`Saved ${extractionResult.contacts.length} contacts for call ${callId}`);
+      this.logger.log(
+        `Saved ${extractionResult.contacts.length} contacts for call ${callId}`,
+      );
     } catch (error) {
       this.logger.error(`Failed to save contacts for call ${callId}:`, error);
       throw error;
@@ -112,7 +128,9 @@ export class ContactExtractionService {
   /**
    * Process call for contact extraction and save results
    */
-  async processCallForContacts(callId: string): Promise<ContactExtractionResult> {
+  async processCallForContacts(
+    callId: string,
+  ): Promise<ContactExtractionResult> {
     const extractionResult = await this.extractContactsFromCall(callId);
     await this.saveContactsToCall(callId, extractionResult);
     return extractionResult;
@@ -123,7 +141,7 @@ export class ContactExtractionService {
    */
   private formatTranscriptForExtraction(transcriptTurns: any[]): string {
     return transcriptTurns
-      .map(turn => {
+      .map((turn) => {
         const role = this.getRoleLabel(turn.role);
         return `[${role}]: ${turn.text}`;
       })
@@ -151,7 +169,9 @@ export class ContactExtractionService {
   /**
    * Call OpenAI GPT-3.5-turbo to extract contact information
    */
-  private async callOpenAIForExtraction(transcript: string): Promise<ContactExtractionResult> {
+  private async callOpenAIForExtraction(
+    transcript: string,
+  ): Promise<ContactExtractionResult> {
     const extractionPrompt = `You are a professional contact information extraction assistant. Analyze this phone call transcript and extract any contact information that was shared for potential follow-up or transfer purposes.
 
 TRANSCRIPT:
@@ -163,6 +183,7 @@ Extract contact information for people who were mentioned as:
 - People to be transferred to or follow up with  
 - Names, titles, emails, extensions, phone numbers shared
 - Exclude casual mentions or names without contact context
+- DO NOT extract the calling agent "Stephanie" or anyone from "Adorable Medical Staffing" as they are the callers, not contacts
 
 Return ONLY valid JSON in this exact format:
 {
@@ -184,14 +205,16 @@ Rules:
 - Skip names mentioned casually without contact details
 - If no contacts found, return: {"contacts": []}
 - Include partial information if useful (name + department even without email/phone)
-- Extract exactly as mentioned, don't infer or add information`;
+- Extract exactly as mentioned, don't infer or add information
+- NEVER include the AI agent "Stephanie" from "Adorable Medical Staffing" as a contact
+- NEVER include anyone identified as the caller or calling agent`;
 
     try {
       const response = await fetch(this.openaiApiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.openaiApiKey}`,
+          Authorization: `Bearer ${this.openaiApiKey}`,
         },
         body: JSON.stringify({
           model: 'gpt-3.5-turbo',
@@ -199,7 +222,7 @@ Rules:
             {
               role: 'user',
               content: extractionPrompt,
-            }
+            },
           ],
           temperature: 0.1, // Low temperature for consistent extraction
           max_tokens: 1000,
@@ -207,7 +230,9 @@ Rules:
       });
 
       if (!response.ok) {
-        throw new Error(`OpenAI API error: ${response.status} ${response.statusText}`);
+        throw new Error(
+          `OpenAI API error: ${response.status} ${response.statusText}`,
+        );
       }
 
       const apiResponse = await response.json();
@@ -222,7 +247,9 @@ Rules:
       try {
         parsedResult = JSON.parse(extractedContent);
       } catch (parseError) {
-        this.logger.warn(`Failed to parse OpenAI JSON response: ${extractedContent}`);
+        this.logger.warn(
+          `Failed to parse OpenAI JSON response: ${extractedContent}`,
+        );
         throw new Error(`Invalid JSON from OpenAI: ${parseError.message}`);
       }
 

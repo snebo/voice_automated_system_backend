@@ -30,11 +30,11 @@ export class VadService {
   private sessions = new Map<string, VadSession>();
 
   private readonly defaultConfig: VadConfig = {
-    startThreshold: 0.025, // 2.5% of max amplitude (slightly higher for 8kHz)
-    endThreshold: 0.018, // Lower threshold to avoid cutting off speech
-    minSpeechMs: 200, // Increased minimum speech duration
-    endSilenceMs: 700, // INCREASED: 1.2 seconds to prevent cutting off speech
-    smoothingFactor: 0.4, // More smoothing to reduce noise triggers
+    startThreshold: 0.035, // Increased from 0.025 to reduce false triggers
+    endThreshold: 0.02, // Slightly increased to be more conservative
+    minSpeechMs: 400, // Increased from 200ms to 400ms to filter out noise
+    endSilenceMs: 1200, // Increased from 700ms to 1200ms to prevent cutting off speech
+    smoothingFactor: 0.5, // Increased smoothing to reduce noise sensitivity
   };
 
   constructor(
