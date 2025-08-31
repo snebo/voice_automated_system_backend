@@ -15,10 +15,15 @@ export class TextToSpeechService {
     });
   }
 
-  async synthesize(text: string, voice: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer' = 'nova'): Promise<Buffer> {
+  async synthesize(
+    text: string,
+    voice: 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer' = 'nova',
+  ): Promise<Buffer> {
     try {
-      this.logger.debug(`Synthesizing speech for text: "${text}" with voice: ${voice}`);
-      
+      this.logger.debug(
+        `Synthesizing speech for text: "${text}" with voice: ${voice}`,
+      );
+
       const response = await this.openai.audio.speech.create({
         model: 'tts-1',
         voice,
@@ -27,9 +32,11 @@ export class TextToSpeechService {
       });
 
       const buffer = Buffer.from(await response.arrayBuffer());
-      
-      this.logger.debug(`Successfully synthesized ${buffer.length} bytes of audio`);
-      
+
+      this.logger.debug(
+        `Successfully synthesized ${buffer.length} bytes of audio`,
+      );
+
       return buffer;
     } catch (error) {
       this.logger.error(`Failed to synthesize speech: ${error.message}`);
@@ -40,7 +47,7 @@ export class TextToSpeechService {
   async synthesizeForIvr(text: string): Promise<Buffer> {
     try {
       this.logger.debug(`Synthesizing IVR speech: "${text}"`);
-      
+
       // Get MP3 from OpenAI TTS
       const response = await this.openai.audio.speech.create({
         model: 'tts-1',
@@ -50,16 +57,22 @@ export class TextToSpeechService {
       });
 
       const mp3Buffer = Buffer.from(await response.arrayBuffer());
-      
+
       // Convert MP3 to PCM16 8kHz using ffmpeg
       const pcm16Buffer = await this.convertMp3ToPCM16_8k(mp3Buffer);
-      
+
       // Convert PCM16 to μ-law
-      const pcm16Array = new Int16Array(pcm16Buffer.buffer, pcm16Buffer.byteOffset, pcm16Buffer.length / 2);
+      const pcm16Array = new Int16Array(
+        pcm16Buffer.buffer,
+        pcm16Buffer.byteOffset,
+        pcm16Buffer.length / 2,
+      );
       const muLawBuffer = pcm16ToMuLaw(pcm16Array);
-      
-      this.logger.debug(`Converted to ${muLawBuffer.length} bytes of μ-law audio`);
-      
+
+      this.logger.debug(
+        `Converted to ${muLawBuffer.length} bytes of μ-law audio`,
+      );
+
       return muLawBuffer;
     } catch (error) {
       this.logger.error(`Failed to synthesize IVR speech: ${error.message}`);
@@ -70,7 +83,7 @@ export class TextToSpeechService {
   private async convertMp3ToPCM16_8k(mp3Buffer: Buffer): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
-      
+
       const command = ffmpeg()
         .input(Readable.from(mp3Buffer))
         .inputFormat('mp3')

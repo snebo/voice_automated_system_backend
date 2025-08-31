@@ -43,7 +43,7 @@ describe('IVR Matcher', () => {
         let result = matchPrompt('Press pound to continue');
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w#');
-        
+
         result = matchPrompt('Press star to go back');
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w*');
@@ -74,11 +74,15 @@ describe('IVR Matcher', () => {
 
     describe('Goal-aware scoring', () => {
       it('should prefer matches aligned with goal', () => {
-        const prompt = 'Press 1 for sales, press 2 for billing, press 3 for support';
-        const goal: Goal = { target: 'billing', synonyms: ['accounts', 'payment'] };
-        
+        const prompt =
+          'Press 1 for sales, press 2 for billing, press 3 for support';
+        const goal: Goal = {
+          target: 'billing',
+          synonyms: ['accounts', 'payment'],
+        };
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w2');
         expect(result.score).toBeGreaterThan(0.5);
@@ -87,36 +91,39 @@ describe('IVR Matcher', () => {
       it('should score exact goal matches highest', () => {
         const prompt = 'For billing press 2';
         const goal: Goal = { target: 'billing', synonyms: [] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeGreaterThanOrEqual(0.9);
       });
 
       it('should score synonym matches well', () => {
         const prompt = 'For accounts payable press 2';
-        const goal: Goal = { target: 'billing', synonyms: ['accounts payable', 'payments'] };
-        
+        const goal: Goal = {
+          target: 'billing',
+          synonyms: ['accounts payable', 'payments'],
+        };
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeGreaterThanOrEqual(0.7);
       });
 
       it('should score unrelated matches low', () => {
         const prompt = 'For technical support press 4';
         const goal: Goal = { target: 'billing', synonyms: ['payment'] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         expect(result.score).toBeLessThan(0.5);
       });
 
       it('should not match when score too low with goal', () => {
         const prompt = 'Press 1 for emergency';
         const goal: Goal = { target: 'billing', synonyms: [] };
-        
+
         const result = matchPrompt(prompt, goal);
-        
+
         // Should match but with low score due to goal mismatch
         if (result.action) {
           expect(result.score).toBeLessThan(0.5);
@@ -126,19 +133,20 @@ describe('IVR Matcher', () => {
 
     describe('Complex prompt handling', () => {
       it('should handle multi-sentence prompts', () => {
-        const prompt = 'Welcome to our system. Press 1 for sales. Press 2 for support.';
-        
+        const prompt =
+          'Welcome to our system. Press 1 for sales. Press 2 for support.';
+
         const result = matchPrompt(prompt);
-        
+
         expect(result.action).toBe('DTMF');
         expect(['w1', 'w2']).toContain(result.value);
       });
 
       it('should handle prompts with both DTMF and speech options', () => {
         const prompt = 'Press 1 or say sales for the sales department';
-        
+
         const result = matchPrompt(prompt);
-        
+
         // Should prefer DTMF
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w1');
@@ -146,9 +154,9 @@ describe('IVR Matcher', () => {
 
       it('should normalize whitespace in prompts', () => {
         const prompt = '  Press    1    for     sales  ';
-        
+
         const result = matchPrompt(prompt);
-        
+
         expect(result.action).toBe('DTMF');
         expect(result.value).toBe('w1');
       });
@@ -157,14 +165,14 @@ describe('IVR Matcher', () => {
     describe('No match scenarios', () => {
       it('should return null action for non-IVR text', () => {
         const result = matchPrompt('Hello, how can I help you today?');
-        
+
         expect(result.action).toBeNull();
         expect(result.score).toBe(0);
       });
 
       it('should return null for greeting text', () => {
         const result = matchPrompt('Thank you for calling ACME Corporation');
-        
+
         expect(result.action).toBeNull();
       });
     });

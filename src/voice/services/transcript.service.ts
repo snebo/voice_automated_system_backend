@@ -62,7 +62,10 @@ export class TranscriptService {
 
       return seq;
     } catch (error) {
-      this.logger.error(`Failed to add transcript turn for call ${turnData.callId}:`, error);
+      this.logger.error(
+        `Failed to add transcript turn for call ${turnData.callId}:`,
+        error,
+      );
       throw error;
     }
   }
@@ -192,10 +195,17 @@ export class TranscriptService {
       // Calculate summary statistics
       const summary = {
         totalTurns: call.transcriptTurns.length,
-        humanTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.HUMAN).length,
-        assistantTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.ASSISTANT).length,
-        ivrTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.IVR).length,
-        systemTurns: call.transcriptTurns.filter(t => t.role === SpeakerRole.SYSTEM).length,
+        humanTurns: call.transcriptTurns.filter(
+          (t) => t.role === SpeakerRole.HUMAN,
+        ).length,
+        assistantTurns: call.transcriptTurns.filter(
+          (t) => t.role === SpeakerRole.ASSISTANT,
+        ).length,
+        ivrTurns: call.transcriptTurns.filter((t) => t.role === SpeakerRole.IVR)
+          .length,
+        systemTurns: call.transcriptTurns.filter(
+          (t) => t.role === SpeakerRole.SYSTEM,
+        ).length,
       };
 
       return {
@@ -240,7 +250,10 @@ export class TranscriptService {
 
       return turns;
     } catch (error) {
-      this.logger.error(`Failed to get ${role} transcript for call ${callId}:`, error);
+      this.logger.error(
+        `Failed to get ${role} transcript for call ${callId}:`,
+        error,
+      );
       throw error;
     }
   }
@@ -286,7 +299,10 @@ export class TranscriptService {
 
       return turns;
     } catch (error) {
-      this.logger.error(`Failed to search transcripts for call ${callId}:`, error);
+      this.logger.error(
+        `Failed to search transcripts for call ${callId}:`,
+        error,
+      );
       throw error;
     }
   }
@@ -298,7 +314,7 @@ export class TranscriptService {
     const { transcriptTurns } = await this.getCallTranscript(callId);
 
     const formatted = transcriptTurns
-      .map(turn => {
+      .map((turn) => {
         const timestamp = turn.createdAt.toISOString().slice(11, 19);
         const roleLabel = this.getRoleLabel(turn.role);
         return `[${timestamp}] ${roleLabel}: ${turn.text}`;
@@ -315,7 +331,9 @@ export class TranscriptService {
     const prisma = this.coldStartService.getPrismaClient();
 
     try {
-      const cutoffDate = new Date(Date.now() - (olderThanDays * 24 * 60 * 60 * 1000));
+      const cutoffDate = new Date(
+        Date.now() - olderThanDays * 24 * 60 * 60 * 1000,
+      );
 
       const result = await prisma.transcriptTurn.deleteMany({
         where: {
@@ -325,7 +343,9 @@ export class TranscriptService {
         },
       });
 
-      this.logger.log(`Cleaned up ${result.count} transcript turns older than ${olderThanDays} days`);
+      this.logger.log(
+        `Cleaned up ${result.count} transcript turns older than ${olderThanDays} days`,
+      );
       return result.count;
     } catch (error) {
       this.logger.error('Failed to cleanup old transcripts:', error);
@@ -339,10 +359,10 @@ export class TranscriptService {
   private async getNextSequence(callId: string): Promise<number> {
     const seqKey = `call:${callId}:seq`;
     const seq = await this.redis.incr(seqKey);
-    
+
     // Set expiration for sequence counter (24 hours after last increment)
     await this.redis.expire(seqKey, 86400);
-    
+
     return seq;
   }
 
@@ -399,7 +419,7 @@ export class TranscriptService {
       const turnsByRole: Record<string, number> = {};
       let totalTextLength = 0;
 
-      turns.forEach(turn => {
+      turns.forEach((turn) => {
         turnsByRole[turn.role] = (turnsByRole[turn.role] || 0) + 1;
         totalTextLength += turn.text.length;
       });

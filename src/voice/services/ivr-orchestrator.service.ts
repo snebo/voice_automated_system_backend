@@ -31,9 +31,13 @@ export class IvrOrchestratorService {
     private readonly transcriptService: TranscriptService,
   ) {}
 
-  async handleAsrPartial(callSid: string, callId: string, text: string): Promise<void> {
+  async handleAsrPartial(
+    callSid: string,
+    callId: string,
+    text: string,
+  ): Promise<void> {
     const mode = await this.getIvrMode(callSid);
-    
+
     if (mode === 'off') {
       if (shouldEnterIvrMode(text)) {
         await this.enterIvrMode(callSid);
@@ -44,34 +48,43 @@ export class IvrOrchestratorService {
 
     // Track last partial to detect if partials are cumulative or incremental
     const lastPartialKey = `call:${callSid}:ivr:lastPartial`;
-    const lastPartial = await this.redis.get(lastPartialKey) || '';
-    
+    const lastPartial = (await this.redis.get(lastPartialKey)) || '';
+
     let deltaText = text;
-    
+
     // Check if this partial appears to be cumulative (contains the previous partial)
     if (lastPartial && text.startsWith(lastPartial)) {
       // It's cumulative - extract only the new part
       deltaText = text.slice(lastPartial.length).trim();
-      this.logger.debug(`Detected cumulative partial, extracted delta: "${deltaText}"`);
+      this.logger.debug(
+        `Detected cumulative partial, extracted delta: "${deltaText}"`,
+      );
     }
-    
+
     // Store current partial for next comparison
     await this.redis.setex(lastPartialKey, 60, text);
-    
+
     // Only process if there's actual new content
     if (deltaText) {
-      await this.handleEvent(callSid, callId, { kind: 'asr.partial', text: deltaText });
+      await this.handleEvent(callSid, callId, {
+        kind: 'asr.partial',
+        text: deltaText,
+      });
     }
   }
 
-  async handleAsrFinal(callSid: string, callId: string, text: string): Promise<void> {
+  async handleAsrFinal(
+    callSid: string,
+    callId: string,
+    text: string,
+  ): Promise<void> {
     const mode = await this.getIvrMode(callSid);
-    
+
     this.logger.debug(`ASR Final: "${text}" (IVR mode: ${mode})`);
-    
+
     // Clear the partial tracker since we have a final transcript
     await this.redis.del(`call:${callSid}:ivr:lastPartial`);
-    
+
     if (mode === 'off') {
       if (shouldEnterIvrMode(text)) {
         this.logger.log(`🤖 IVR detected in: "${text}" - entering IVR mode`);
@@ -92,7 +105,11 @@ export class IvrOrchestratorService {
     await this.handleEvent(callSid, callId, { kind: 'asr.final', text });
   }
 
-  async handleDtmfInbound(callSid: string, callId: string, digit: string): Promise<void> {
+  async handleDtmfInbound(
+    callSid: string,
+    callId: string,
+    digit: string,
+  ): Promise<void> {
     await this.ivrLogger.logStep({
       callSid,
       callId,
@@ -103,13 +120,22 @@ export class IvrOrchestratorService {
     await this.handleEvent(callSid, callId, { kind: 'dtmf.inbound', digit });
   }
 
-  async handleStreamRestart(callSid: string, callId: string, newStreamSid: string): Promise<void> {
-    const expectingRestart = await this.redis.get(`call:${callSid}:ivr:expectingRestart`);
-    
+  async handleStreamRestart(
+    callSid: string,
+    callId: string,
+    newStreamSid: string,
+  ): Promise<void> {
+    const expectingRestart = await this.redis.get(
+      `call:${callSid}:ivr:expectingRestart`,
+    );
+
     if (expectingRestart === '1') {
       await this.redis.del(`call:${callSid}:ivr:expectingRestart`);
       await this.redis.setex(`call:${callSid}:streamSid`, 7200, newStreamSid);
-      await this.handleEvent(callSid, callId, { kind: 'stream.restarted', streamSid: newStreamSid });
+      await this.handleEvent(callSid, callId, {
+        kind: 'stream.restarted',
+        streamSid: newStreamSid,
+      });
     }
   }
 
@@ -117,68 +143,86 @@ export class IvrOrchestratorService {
     await this.handleEvent(callSid, callId, { kind: 'timeout' });
   }
 
-  private async handleEvent(callSid: string, callId: string, event: IvrEvent): Promise<void> {
+  private async handleEvent(
+    callSid: string,
+    callId: string,
+    event: IvrEvent,
+  ): Promise<void> {
     try {
       const state = await this.loadState(callSid);
       const goal = await this.loadGoal(callSid);
-      
+
       const { state: nextState, effects } = reduce(state, event, goal);
-      
+
       for (const effect of effects) {
         await this.executeEffect(callSid, callId, effect);
       }
-      
+
       await this.saveState(callSid, nextState);
-      
+
       // Schedule appropriate timer for the new state
       this.scheduleNextTimer(callSid, callId, nextState);
-      
+
       // Special case: if we're still in ListeningPrompt and received ASR events,
       // reschedule the timeout since lastHeardAt was refreshed
-      if (state.type === 'ListeningPrompt' && nextState.type === 'ListeningPrompt' && 
-          (event.kind === 'asr.partial' || event.kind === 'asr.final')) {
+      if (
+        state.type === 'ListeningPrompt' &&
+        nextState.type === 'ListeningPrompt' &&
+        (event.kind === 'asr.partial' || event.kind === 'asr.final')
+      ) {
         this.scheduleTimeout(callSid, callId, PROMPT_SILENCE_TIMEOUT_MS);
-        this.logger.debug(`Rescheduled ListeningPrompt timeout after ASR event: ${event.kind}`);
+        this.logger.debug(
+          `Rescheduled ListeningPrompt timeout after ASR event: ${event.kind}`,
+        );
       }
-      
+
       this.logger.debug(
         `IVR state transition: ${state.type} -> ${nextState.type} on event ${event.kind}`,
       );
     } catch (error) {
-      this.logger.error(`Error handling IVR event: ${error.message}`, error.stack);
-      await this.handleEvent(callSid, callId, { kind: 'error', message: error.message });
+      this.logger.error(
+        `Error handling IVR event: ${error.message}`,
+        error.stack,
+      );
+      await this.handleEvent(callSid, callId, {
+        kind: 'error',
+        message: error.message,
+      });
     }
   }
 
-  private async executeEffect(callSid: string, callId: string, effect: IvrEffect): Promise<void> {
+  private async executeEffect(
+    callSid: string,
+    callId: string,
+    effect: IvrEffect,
+  ): Promise<void> {
     switch (effect.do) {
       case 'sendDTMF':
         await this.sendDtmf(callSid, effect.digits);
         break;
-      
+
       case 'speak':
         await this.speak(callSid, effect.text);
         break;
-      
+
       case 'wait':
-        await new Promise(resolve => setTimeout(resolve, effect.ms));
+        await new Promise((resolve) => setTimeout(resolve, effect.ms));
         break;
-      
+
       case 'capturePrompt':
         await this.redis.setex(
           `call:${callSid}:ivr:lastPrompt`,
           300,
           effect.text,
         );
-        
+
         // Add IVR transcript for captured prompts
-        await this.transcriptService.addIvrTranscript(
-          callId,
-          effect.text,
-          { source: 'prompt_capture', callSid }
-        );
+        await this.transcriptService.addIvrTranscript(callId, effect.text, {
+          source: 'prompt_capture',
+          callSid,
+        });
         break;
-      
+
       case 'logStep':
         await this.ivrLogger.logStep({
           callSid,
@@ -186,7 +230,7 @@ export class IvrOrchestratorService {
           ...effect.step,
         });
         break;
-      
+
       case 'setMode':
         await this.setIvrMode(callSid, effect.mode);
         break;
@@ -201,16 +245,16 @@ export class IvrOrchestratorService {
   private async speak(callSid: string, text: string): Promise<void> {
     this.logger.log(`Speaking text: "${text}" for call ${callSid}`);
     const ulaw8k = await this.tts.synthesizeForIvr(text);
-    
+
     // Push μ-law 8kHz frames into the queue (20ms frames = 160 bytes @ 8kHz)
     const bytesPerFrame = 160;
     const queueKey = `call:${callSid}:tts:q`;
-    
+
     for (let i = 0; i < ulaw8k.length; i += bytesPerFrame) {
       const frame = ulaw8k.subarray(i, i + bytesPerFrame);
       await this.redis.rpush(queueKey, frame.toString('base64'));
     }
-    
+
     // Optional: cap queue length to prevent memory issues (keep last 15 seconds = 750 frames)
     const queueLength = await this.redis.llen(queueKey);
     if (queueLength > 750) {
@@ -218,8 +262,10 @@ export class IvrOrchestratorService {
       await this.redis.ltrim(queueKey, excessFrames, -1);
       this.logger.warn(`Queue was too long, trimmed ${excessFrames} frames`);
     }
-    
-    this.logger.debug(`Pushed ${Math.ceil(ulaw8k.length / bytesPerFrame)} audio frames to queue`);
+
+    this.logger.debug(
+      `Pushed ${Math.ceil(ulaw8k.length / bytesPerFrame)} audio frames to queue`,
+    );
   }
 
   private async loadState(callSid: string): Promise<IvrState> {
@@ -267,7 +313,7 @@ export class IvrOrchestratorService {
       await this.redis.del(`call:${callSid}:ivr:mode`);
       this.logger.log(`IVR mode deactivated for call ${callSid}`);
     }
-    
+
     await this.redis.publish(
       `call:${callSid}:events`,
       JSON.stringify({
@@ -281,19 +327,24 @@ export class IvrOrchestratorService {
     await this.setIvrMode(callSid, 'on');
     const initialState = getInitialState();
     await this.saveState(callSid, initialState);
-    
+
     // Check if goal was already set during call initiation
     const existingGoal = await this.loadGoal(callSid);
-    
+
     if (!existingGoal) {
       // Set a default goal if none was provided
-      const defaultGoal = { target: 'support', synonyms: ['help', 'assistance', 'customer service'] };
+      const defaultGoal = {
+        target: 'support',
+        synonyms: ['help', 'assistance', 'customer service'],
+      };
       await this.setGoal(callSid, defaultGoal);
       this.logger.log(`Set default IVR goal: ${JSON.stringify(defaultGoal)}`);
     } else {
-      this.logger.log(`Using existing IVR goal: ${JSON.stringify(existingGoal)}`);
+      this.logger.log(
+        `Using existing IVR goal: ${JSON.stringify(existingGoal)}`,
+      );
     }
-    
+
     // Schedule timer for initial state (Idle - no timer needed)
     // Timer will be scheduled when first event transitions to another state
     this.clearTimeout(callSid);
@@ -301,39 +352,45 @@ export class IvrOrchestratorService {
 
   private scheduleTimeout(callSid: string, callId: string, ms: number): void {
     this.clearTimeout(callSid);
-    
+
     const handle = setTimeout(() => {
-      this.handleTimeout(callSid, callId).catch(error => {
+      this.handleTimeout(callSid, callId).catch((error) => {
         this.logger.error(`Error in timeout handler: ${error.message}`);
       });
       this.timeoutHandles.delete(callSid);
     }, ms);
-    
+
     this.timeoutHandles.set(callSid, handle);
   }
 
-  private scheduleNextTimer(callSid: string, callId: string, state: IvrState): void {
+  private scheduleNextTimer(
+    callSid: string,
+    callId: string,
+    state: IvrState,
+  ): void {
     switch (state.type) {
       case 'ListeningPrompt':
         // Schedule timeout for trailing silence detection
         this.scheduleTimeout(callSid, callId, PROMPT_SILENCE_TIMEOUT_MS);
-        this.logger.debug(`Scheduled ListeningPrompt timeout: ${PROMPT_SILENCE_TIMEOUT_MS}ms`);
+        this.logger.debug(
+          `Scheduled ListeningPrompt timeout: ${PROMPT_SILENCE_TIMEOUT_MS}ms`,
+        );
         break;
-      
+
       case 'WaitingPrompt':
         // Schedule timeout based on state.until timestamp
         const waitMs = Math.max(1, (state as any).until - Date.now());
         this.scheduleTimeout(callSid, callId, waitMs);
         this.logger.debug(`Scheduled WaitingPrompt timeout: ${waitMs}ms`);
         break;
-      
+
       case 'Speaking':
         // Schedule timeout based on state.until timestamp
         const speakMs = Math.max(1, (state as any).until - Date.now());
         this.scheduleTimeout(callSid, callId, speakMs);
         this.logger.debug(`Scheduled Speaking timeout: ${speakMs}ms`);
         break;
-      
+
       default:
         // Clear timeout for other states (Idle, Deciding, SendingDTMF, Done)
         this.clearTimeout(callSid);

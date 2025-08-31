@@ -17,36 +17,36 @@ export class TwilioService {
   async sendDigitsAndReconnect(callSid: string, digits: string): Promise<void> {
     try {
       const wsUrl = `wss://${process.env.HOST || 'localhost:3000'}/voice/stream`;
-      
+
       const twiml = new twilio.twiml.VoiceResponse();
-      
+
       twiml.play({ digits });
-      
+
       const connect = twiml.connect();
       connect.stream({
         url: wsUrl,
       });
-      
+
       const twimlString = twiml.toString();
-      
+
       this.logger.log(`Updating call ${callSid} with DTMF digits: ${digits}`);
-      
+
       // Set expecting restart flag with short TTL
-      await this.redis.setex(
-        `call:${callSid}:ivr:expectingRestart`,
-        5,
-        '1',
-      );
-      
+      await this.redis.setex(`call:${callSid}:ivr:expectingRestart`, 5, '1');
+
       try {
         await this.twilioClient.calls(callSid).update({
           twiml: twimlString,
         });
-        
-        this.logger.log(`Successfully sent DTMF digits and initiated reconnect for ${callSid}`);
+
+        this.logger.log(
+          `Successfully sent DTMF digits and initiated reconnect for ${callSid}`,
+        );
       } catch (twilioError) {
         // Rollback the expectingRestart flag if Twilio update fails
-        this.logger.error(`Twilio update failed for call ${callSid}, clearing expectingRestart flag`);
+        this.logger.error(
+          `Twilio update failed for call ${callSid}, clearing expectingRestart flag`,
+        );
         await this.redis.del(`call:${callSid}:ivr:expectingRestart`);
         throw twilioError;
       }

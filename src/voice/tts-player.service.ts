@@ -177,7 +177,9 @@ export class TtsPlayerService {
       }
     }
     if (stoppedCount > 0) {
-      this.logger.log(`Stopped ${stoppedCount} TTS player loop(s) for call ${callSid}`);
+      this.logger.log(
+        `Stopped ${stoppedCount} TTS player loop(s) for call ${callSid}`,
+      );
     }
   }
 

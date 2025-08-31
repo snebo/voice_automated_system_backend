@@ -7,7 +7,7 @@ async function bootstrap() {
   // Configure log level based on environment variable
   const logLevel = (process.env.LOG_LEVEL || 'info').toLowerCase();
   let logLevels: LogLevel[];
-  
+
   switch (logLevel) {
     case 'debug':
       logLevels = ['error', 'warn', 'log', 'debug', 'verbose'];
@@ -32,7 +32,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     logger: logLevels,
   });
-  
+
   // Enable CORS only for local development
   if (process.env.NODE_ENV !== 'production') {
     app.enableCors({
@@ -42,7 +42,7 @@ async function bootstrap() {
       allowedHeaders: ['Content-Type', 'Authorization'],
     });
   }
-  
+
   app.useWebSocketAdapter(new WsAdapter(app));
   await app.listen(process.env.PORT ?? 3000);
   const url = await app.getUrl();

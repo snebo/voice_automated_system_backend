@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Logger, Post, Res, Param, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Logger,
+  Post,
+  Res,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { Response } from 'express';
 import { CallStatus } from '@prisma/client';
 import { VoiceService } from './voice.service';
@@ -28,11 +37,14 @@ export class VoiceController {
   }
 
   @Post('calls/start')
-  async startCall(@Body() body: { 
-    to: string; 
-    hospital?: string;
-    ivrGoal?: { target: string; synonyms?: string[] } | string;
-  }) {
+  async startCall(
+    @Body()
+    body: {
+      to: string;
+      hospital?: string;
+      ivrGoal?: { target: string; synonyms?: string[] } | string;
+    },
+  ) {
     const { to, hospital, ivrGoal } = body;
     this.logger.log(`Starting outbound call to ${to}`);
 
@@ -48,7 +60,7 @@ export class VoiceController {
 
     // Get hospital name from call record using CallSid
     const hospital = await this.voiceService.getHospitalFromCall(body.CallSid);
-    
+
     const twiml = this.voiceService.generateAnswerTwiML(hospital);
     const twimlReturnedAt = new Date().toISOString();
     this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
@@ -59,42 +71,52 @@ export class VoiceController {
 
   @Post('voice/status')
   async handleTwilioStatusCallback(@Body() body: any, @Res() res: Response) {
-    const { CallSid, CallStatus: twilioStatus, CallDuration, ErrorCode, ErrorMessage } = body;
-    
+    const {
+      CallSid,
+      CallStatus: twilioStatus,
+      CallDuration,
+      ErrorCode,
+      ErrorMessage,
+    } = body;
+
     this.logger.log(`Twilio status callback: ${CallSid} = ${twilioStatus}`);
-    
+
     if (ErrorCode) {
-      this.logger.error(`Twilio error for call ${CallSid}: ${ErrorCode} - ${ErrorMessage}`);
+      this.logger.error(
+        `Twilio error for call ${CallSid}: ${ErrorCode} - ${ErrorMessage}`,
+      );
     }
-    
+
     // Handle status update via CallStatusService
-    const reason = ErrorCode 
+    const reason = ErrorCode
       ? `Error ${ErrorCode}: ${ErrorMessage}`
-      : twilioStatus === 'completed' && CallDuration 
+      : twilioStatus === 'completed' && CallDuration
         ? `Call completed (${CallDuration}s)`
         : undefined;
-    
-    await this.callStatusService.handleTwilioStatusUpdate(CallSid, twilioStatus, reason);
-    
+
+    await this.callStatusService.handleTwilioStatusUpdate(
+      CallSid,
+      twilioStatus,
+      reason,
+    );
+
     // Twilio expects 200 OK response
     res.status(200).send('OK');
   }
 
   // Test endpoints for IVR functionality
   @Post('test/ivr/simulate-transcript')
-  async simulateTranscript(@Body() body: { 
-    callSid: string; 
-    text: string; 
-    type?: 'final' | 'partial';
-  }) {
+  async simulateTranscript(
+    @Body() body: { callSid: string; text: string; type?: 'final' | 'partial' },
+  ) {
     const { callSid, text, type = 'final' } = body;
-    
+
     // Get or create a call record
     const prisma = this.coldStartService.getPrismaClient();
     let call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
     });
-    
+
     if (!call) {
       call = await prisma.call.create({
         data: {
@@ -105,10 +127,16 @@ export class VoiceController {
           status: CallStatus.IN_PROGRESS,
         },
       });
-      
+
       // Initialize status history for test call
-      await this.callStatusService.initializeCallStatus(call.id, 'Test call created');
-      await this.callStatusService.markInProgress(call.id, 'Test simulation started');
+      await this.callStatusService.initializeCallStatus(
+        call.id,
+        'Test call created',
+      );
+      await this.callStatusService.markInProgress(
+        call.id,
+        'Test simulation started',
+      );
     }
 
     // Simulate ASR transcript
@@ -118,46 +146,45 @@ export class VoiceController {
       await this.ivrOrchestrator.handleAsrPartial(callSid, call.id, text);
     }
 
-    return { 
-      success: true, 
+    return {
+      success: true,
       message: `Simulated ${type} transcript: "${text}"`,
-      callId: call.id 
+      callId: call.id,
     };
   }
 
   @Post('test/ivr/simulate-dtmf')
-  async simulateDtmf(@Body() body: { callSid: string; digit: string; }) {
+  async simulateDtmf(@Body() body: { callSid: string; digit: string }) {
     const { callSid, digit } = body;
-    
+
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
     });
-    
+
     if (!call) {
       return { error: 'Call not found' };
     }
 
     await this.ivrOrchestrator.handleDtmfInbound(callSid, call.id, digit);
-    
-    return { 
-      success: true, 
-      message: `Simulated DTMF: "${digit}"` 
+
+    return {
+      success: true,
+      message: `Simulated DTMF: "${digit}"`,
     };
   }
 
   @Get('test/ivr/status/:callSid')
   async getIvrStatus(@Param('callSid') callSid: string) {
-    
     const prisma = this.coldStartService.getPrismaClient();
     const call = await prisma.call.findUnique({
       where: { twilioCallSid: callSid },
-      include: { 
+      include: {
         ivrSteps: { orderBy: { seq: 'asc' } },
-        statusHistory: { orderBy: { createdAt: 'asc' } }
+        statusHistory: { orderBy: { createdAt: 'asc' } },
       },
     });
-    
+
     if (!call) {
       return { error: 'Call not found' };
     }
@@ -183,22 +210,22 @@ export class VoiceController {
   @Get('calls/:callId/status')
   async getCallStatus(@Param('callId') callId: string) {
     const status = await this.callStatusService.getCurrentStatus(callId);
-    
+
     if (!status) {
       return { error: 'Call not found' };
     }
-    
+
     return { callId, status };
   }
 
   @Get('calls/:callId/history')
   async getCallHistory(@Param('callId') callId: string) {
     const history = await this.callStatusService.getStatusHistory(callId);
-    
+
     if (!history) {
       return { error: 'Call not found' };
     }
-    
+
     return history;
   }
 
@@ -210,16 +237,22 @@ export class VoiceController {
   ) {
     const parsedLimit = limit ? parseInt(limit, 10) : 50;
     const parsedOffset = offset ? parseInt(offset, 10) : 0;
-    
+
     if (status) {
       const calls = await this.callStatusService.getCallsByStatus(
         status,
         parsedLimit,
-        parsedOffset
+        parsedOffset,
       );
-      return { calls, total: calls.length, status, limit: parsedLimit, offset: parsedOffset };
+      return {
+        calls,
+        total: calls.length,
+        status,
+        limit: parsedLimit,
+        offset: parsedOffset,
+      };
     }
-    
+
     // If no status filter, get all calls from database
     const prisma = this.coldStartService.getPrismaClient();
     const calls = await prisma.call.findMany({
@@ -241,8 +274,13 @@ export class VoiceController {
       take: parsedLimit,
       skip: parsedOffset,
     });
-    
-    return { calls, total: calls.length, limit: parsedLimit, offset: parsedOffset };
+
+    return {
+      calls,
+      total: calls.length,
+      limit: parsedLimit,
+      offset: parsedOffset,
+    };
   }
 
   @Get('calls/:callId/transcript')
@@ -259,10 +297,14 @@ export class VoiceController {
   @Get('calls/:callId/transcript/formatted')
   async getFormattedTranscript(@Param('callId') callId: string) {
     try {
-      const formatted = await this.transcriptService.getFormattedTranscript(callId);
+      const formatted =
+        await this.transcriptService.getFormattedTranscript(callId);
       return { callId, transcript: formatted };
     } catch (error) {
-      this.logger.error(`Failed to get formatted transcript for call ${callId}:`, error);
+      this.logger.error(
+        `Failed to get formatted transcript for call ${callId}:`,
+        error,
+      );
       return { error: 'Call not found or transcript unavailable' };
     }
   }

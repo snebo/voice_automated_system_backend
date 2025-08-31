@@ -28,18 +28,31 @@ const DTMF_RULES: Rule[] = [
     pattern: /for\s+(billing|accounts\s+payable|payments?)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[2]}`,
-    departmentKeywords: ['billing', 'accounts', 'payable', 'payment', 'payments'],
+    departmentKeywords: [
+      'billing',
+      'accounts',
+      'payable',
+      'payment',
+      'payments',
+    ],
   },
   {
     key: 'billing_press_alt',
     pattern: /press\s+(\d)\s+for\s+(billing|accounts\s+payable|payments?)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[1]}`,
-    departmentKeywords: ['billing', 'accounts', 'payable', 'payment', 'payments'],
+    departmentKeywords: [
+      'billing',
+      'accounts',
+      'payable',
+      'payment',
+      'payments',
+    ],
   },
   {
     key: 'operator_press',
-    pattern: /(for|to\s+reach)\s+(the\s+)?(operator|reception|receptionist)\s+press\s+(\d)/i,
+    pattern:
+      /(for|to\s+reach)\s+(the\s+)?(operator|reception|receptionist)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[4]}`,
     departmentKeywords: ['operator', 'reception', 'receptionist'],
@@ -49,11 +62,17 @@ const DTMF_RULES: Rule[] = [
     pattern: /for\s+(appointments?|scheduling)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[2]}`,
-    departmentKeywords: ['appointment', 'appointments', 'scheduling', 'schedule'],
+    departmentKeywords: [
+      'appointment',
+      'appointments',
+      'scheduling',
+      'schedule',
+    ],
   },
   {
     key: 'tech_support_press',
-    pattern: /for\s+(technical\s+support|help\s+desk|it\s+support)\s+press\s+(\d)/i,
+    pattern:
+      /for\s+(technical\s+support|help\s+desk|it\s+support)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[2]}`,
     departmentKeywords: ['technical', 'support', 'help', 'desk', 'it'],
@@ -70,11 +89,17 @@ const DTMF_RULES: Rule[] = [
     pattern: /for\s+(pharmacy|prescriptions?|medication)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[2]}`,
-    departmentKeywords: ['pharmacy', 'prescription', 'prescriptions', 'medication'],
+    departmentKeywords: [
+      'pharmacy',
+      'prescription',
+      'prescriptions',
+      'medication',
+    ],
   },
   {
     key: 'medical_records_press',
-    pattern: /for\s+(medical\s+records|records|health\s+information)\s+press\s+(\d)/i,
+    pattern:
+      /for\s+(medical\s+records|records|health\s+information)\s+press\s+(\d)/i,
     action: 'DTMF',
     extractValue: (match) => `w${match[2]}`,
     departmentKeywords: ['medical', 'records', 'health', 'information'],
@@ -153,24 +178,28 @@ function calculateGoalScore(rule: Rule, goal?: Goal): number {
   if (!goal || !rule.departmentKeywords?.length) return 0.2;
 
   const targetLower = goal.target.toLowerCase();
-  const allSynonyms = [goal.target, ...goal.synonyms].map(s => s.toLowerCase());
+  const allSynonyms = [goal.target, ...goal.synonyms].map((s) =>
+    s.toLowerCase(),
+  );
 
-  if (rule.departmentKeywords.some(kw => kw === targetLower)) {
+  if (rule.departmentKeywords.some((kw) => kw === targetLower)) {
     return 0.9;
   }
 
-  if (rule.departmentKeywords.some(kw => 
-    allSynonyms.some(syn => syn.includes(kw) || kw.includes(syn))
-  )) {
+  if (
+    rule.departmentKeywords.some((kw) =>
+      allSynonyms.some((syn) => syn.includes(kw) || kw.includes(syn)),
+    )
+  ) {
     return 0.7;
   }
 
-  const hasRelatedWord = rule.departmentKeywords.some(kw =>
-    allSynonyms.some(syn => {
+  const hasRelatedWord = rule.departmentKeywords.some((kw) =>
+    allSynonyms.some((syn) => {
       const kwWords = kw.split(/\s+/);
       const synWords = syn.split(/\s+/);
-      return kwWords.some(w1 => synWords.some(w2 => w1 === w2));
-    })
+      return kwWords.some((w1) => synWords.some((w2) => w1 === w2));
+    }),
   );
 
   if (hasRelatedWord) {
@@ -188,7 +217,7 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
     if (match) {
       const goalScore = calculateGoalScore(rule, goal);
       const value = rule.extractValue(match);
-      
+
       matches.push({
         action: rule.action,
         value,
@@ -223,34 +252,34 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
 
 export function matchPrompt(promptText: string, goal?: Goal): MatchResult {
   const normalizedText = promptText.replace(/\s+/g, ' ').trim();
-  
+
   // First try matching the full text
   const fullMatch = findBestMatch(normalizedText, goal);
   if (fullMatch.action && fullMatch.score >= 0.6) {
     return fullMatch;
   }
-  
+
   // Then try individual sentences
-  const sentences = normalizedText.split(/[.!?]+/).filter(s => s.trim());
-  
+  const sentences = normalizedText.split(/[.!?]+/).filter((s) => s.trim());
+
   let bestMatch: MatchResult = { action: null, score: 0 };
-  
+
   for (const sentence of sentences) {
     const match = findBestMatch(sentence, goal);
     if (match.score > bestMatch.score) {
       bestMatch = match;
     }
   }
-  
+
   // Also try comma-separated parts for multi-option prompts
-  const parts = normalizedText.split(/,/).filter(s => s.trim());
+  const parts = normalizedText.split(/,/).filter((s) => s.trim());
   for (const part of parts) {
     const match = findBestMatch(part, goal);
     if (match.score > bestMatch.score) {
       bestMatch = match;
     }
   }
-  
+
   return bestMatch;
 }
 

@@ -24,7 +24,7 @@ export class IvrLoggerService {
     try {
       const seqKey = `call:${params.callSid}:seq`;
       const seq = await this.redis.incr(seqKey);
-      
+
       await this.redis.expire(seqKey, 7200);
 
       const prisma = this.coldStartService.getPrismaClient();

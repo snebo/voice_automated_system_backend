@@ -26,8 +26,14 @@ export class CallStatusService {
   // Valid status transitions
   private readonly validTransitions: Map<CallStatus, CallStatus[]> = new Map([
     [CallStatus.QUEUED, [CallStatus.IN_PROGRESS, CallStatus.FAILED]],
-    [CallStatus.IN_PROGRESS, [CallStatus.HOLD, CallStatus.COMPLETED, CallStatus.FAILED]],
-    [CallStatus.HOLD, [CallStatus.IN_PROGRESS, CallStatus.COMPLETED, CallStatus.FAILED]],
+    [
+      CallStatus.IN_PROGRESS,
+      [CallStatus.HOLD, CallStatus.COMPLETED, CallStatus.FAILED],
+    ],
+    [
+      CallStatus.HOLD,
+      [CallStatus.IN_PROGRESS, CallStatus.COMPLETED, CallStatus.FAILED],
+    ],
     [CallStatus.COMPLETED, []], // Terminal state
     [CallStatus.FAILED, []], // Terminal state
   ]);
@@ -117,7 +123,9 @@ export class CallStatusService {
   /**
    * Get call status history
    */
-  async getStatusHistory(callId: string): Promise<CallStatusWithHistory | null> {
+  async getStatusHistory(
+    callId: string,
+  ): Promise<CallStatusWithHistory | null> {
     const prisma = this.coldStartService.getPrismaClient();
 
     try {
@@ -155,17 +163,19 @@ export class CallStatusService {
     status: CallStatus,
     limit = 50,
     offset = 0,
-  ): Promise<Array<{
-    id: string;
-    status: CallStatus;
-    twilioCallSid: string | null;
-    from: string;
-    to: string;
-    businessName: string | null;
-    createdAt: Date;
-    answeredAt: Date | null;
-    endedAt: Date | null;
-  }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      status: CallStatus;
+      twilioCallSid: string | null;
+      from: string;
+      to: string;
+      businessName: string | null;
+      createdAt: Date;
+      answeredAt: Date | null;
+      endedAt: Date | null;
+    }>
+  > {
     const prisma = this.coldStartService.getPrismaClient();
 
     try {
@@ -282,7 +292,11 @@ export class CallStatusService {
    * Initialize call status when creating a new call
    */
   async initializeCallStatus(callId: string, reason?: string): Promise<void> {
-    await this.updateStatus(callId, CallStatus.QUEUED, reason || 'Call created');
+    await this.updateStatus(
+      callId,
+      CallStatus.QUEUED,
+      reason || 'Call created',
+    );
   }
 
   /**

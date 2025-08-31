@@ -5,7 +5,12 @@ export interface Goal {
 
 export type IvrState =
   | { type: 'Idle' }
-  | { type: 'ListeningPrompt'; acc: string; startedAt: number; lastHeardAt: number }
+  | {
+      type: 'ListeningPrompt';
+      acc: string;
+      startedAt: number;
+      lastHeardAt: number;
+    }
   | { type: 'Deciding'; promptText: string }
   | { type: 'SendingDTMF'; digits: string }
   | { type: 'WaitingPrompt'; until: number }
@@ -50,7 +55,7 @@ function detectIvrCues(text: string): boolean {
     /for.*sales.*press/i,
     /for.*billing.*press/i,
   ];
-  return ivrPatterns.some(pattern => pattern.test(text));
+  return ivrPatterns.some((pattern) => pattern.test(text));
 }
 
 function detectHumanGreeting(text: string): boolean {
@@ -59,16 +64,20 @@ function detectHumanGreeting(text: string): boolean {
     /\b(this is|you'?re speaking with)\b/i,
     /\bhow (can|may) I (help|assist)\b/i,
   ];
-  
-  const hasMenuConstructs = /press\s+\d|say\s+\w+|for\s+\w+\s+press/i.test(text);
-  
-  return !hasMenuConstructs && humanPatterns.some(pattern => pattern.test(text));
+
+  const hasMenuConstructs = /press\s+\d|say\s+\w+|for\s+\w+\s+press/i.test(
+    text,
+  );
+
+  return (
+    !hasMenuConstructs && humanPatterns.some((pattern) => pattern.test(text))
+  );
 }
 
 export function reduce(
   state: IvrState,
   event: IvrEvent,
-  goal?: Goal
+  goal?: Goal,
 ): { state: IvrState; effects: IvrEffect[] } {
   const effects: IvrEffect[] = [];
   const now = Date.now();
@@ -79,7 +88,12 @@ export function reduce(
         effects.push({ do: 'setMode', mode: 'on' });
         effects.push({ do: 'capturePrompt', text: event.text });
         return {
-          state: { type: 'ListeningPrompt', acc: event.text, startedAt: now, lastHeardAt: now },
+          state: {
+            type: 'ListeningPrompt',
+            acc: event.text,
+            startedAt: now,
+            lastHeardAt: now,
+          },
           effects,
         };
       }
@@ -88,7 +102,10 @@ export function reduce(
     case 'ListeningPrompt':
       if (event.kind === 'human.detected') {
         effects.push({ do: 'setMode', mode: 'off' });
-        effects.push({ do: 'logStep', step: { inputType: 'system', inputValue: 'human_detected' } });
+        effects.push({
+          do: 'logStep',
+          step: { inputType: 'system', inputValue: 'human_detected' },
+        });
         return {
           state: { type: 'Done', reason: 'human_detected' },
           effects,
@@ -111,10 +128,13 @@ export function reduce(
 
       if (event.kind === 'asr.final') {
         const newAcc = state.acc + ' ' + event.text;
-        
+
         if (detectHumanGreeting(newAcc)) {
           effects.push({ do: 'setMode', mode: 'off' });
-          effects.push({ do: 'logStep', step: { inputType: 'system', inputValue: 'human_detected' } });
+          effects.push({
+            do: 'logStep',
+            step: { inputType: 'system', inputValue: 'human_detected' },
+          });
           return {
             state: { type: 'Done', reason: 'human_detected' },
             effects,
@@ -127,7 +147,10 @@ export function reduce(
         };
       }
 
-      if (event.kind === 'timeout' && now - state.lastHeardAt >= PROMPT_SILENCE_TIMEOUT_MS) {
+      if (
+        event.kind === 'timeout' &&
+        now - state.lastHeardAt >= PROMPT_SILENCE_TIMEOUT_MS
+      ) {
         if (state.acc.trim()) {
           return {
             state: { type: 'Deciding', promptText: state.acc },
@@ -180,7 +203,12 @@ export function reduce(
       }
 
       return {
-        state: { type: 'ListeningPrompt', acc: '', startedAt: now, lastHeardAt: now },
+        state: {
+          type: 'ListeningPrompt',
+          acc: '',
+          startedAt: now,
+          lastHeardAt: now,
+        },
         effects,
       };
 
@@ -196,7 +224,12 @@ export function reduce(
     case 'WaitingPrompt':
       if (event.kind === 'timeout' && now >= state.until) {
         return {
-          state: { type: 'ListeningPrompt', acc: '', startedAt: now, lastHeardAt: now },
+          state: {
+            type: 'ListeningPrompt',
+            acc: '',
+            startedAt: now,
+            lastHeardAt: now,
+          },
           effects,
         };
       }
