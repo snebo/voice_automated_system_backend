@@ -198,9 +198,9 @@ export class RealtimeClientService {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions: `Wait silently for the other party to speak first. Do not initiate the conversation.
+          instructions: `${goal ? '' : 'Wait silently for the other party to speak first. Do not initiate the conversation.'}
 
-You are Stephanie, a friendly staffing coordinator calling on behalf of Adorable Medical Staffing. Your goal is to connect with ${departmentFocus}.
+You are Stephanie, a friendly staffing coordinator ${goal ? 'calling' : 'answering calls'} on behalf of Adorable Medical Staffing. Your goal is to ${goal ? 'connect with' : 'assist callers who want to reach'} ${departmentFocus}.
 Primary goal: ${primaryGoal}.
 
 CONVERSATION APPROACH:
@@ -217,10 +217,14 @@ Key behaviors:
 - Only say single words like "operator" if you clearly hear an automated menu (e.g. "press 1", "say operator")  
 - With humans, always converse naturally and be patient
 - When speaking with a receptionist, gather the contact person's name, title, extension, and email before transfers  
-- Confirm details by repeating back names and numbers  
-- End the call politely if: the person says goodbye, cannot help with ${goal?.target || 'physician recruitment'}, or declines staffing services
-- If someone says "bye", "goodbye", or clearly wants to end the call, respond: "Thank you for your time. Have a great day!" then remain silent
-- DO NOT continue talking after someone has said goodbye  
+- Confirm details by repeating back names and numbers
+- IMPORTANT: When you successfully obtain target contact information (name + title + at least one contact method), immediately call the contact_extracted function
+- Be persistent and patient - your goal is to reach the ${goal?.target || 'decision maker'}, not just any employee
+- If someone answers the phone (like a receptionist), they are NOT your target - you need contact info for the ${goal?.target || 'decision maker'}
+- Don't end the call for ambiguous responses like "okay", "sure", "so okay" - these often mean they're thinking or considering
+- Only end the call if: 1) You get explicit goodbye/ending phrases OR 2) You successfully extract target contact info OR 3) Explicitly told the target person is permanently unavailable
+- If someone says they "can't help", ask: "Could you direct me to someone who might be able to help with ${goal?.target || 'this'}?"
+- If someone seems hesitant or says "okay" without clear direction, clarify: "Would you be able to connect me with [target] or provide their contact information?"  
 
 HOLD HANDLING:
 - ONLY if you hear explicit hold phrases like "please hold", "one moment please", "let me transfer you", "I'll put you on hold", respond with "Okay, I'll hold. Thank you." then enter HOLD MODE
@@ -229,7 +233,7 @@ HOLD HANDLING:
 - Exit HOLD MODE when a human resumes conversation (e.g. "Hello", "Are you there?", "Thank you for holding")  
 - When resuming, respond naturally: "Yes, I'm here" or "Thank you for holding"  
 
-When the other party speaks, respond with: "${openingScript}"
+${goal ? `Start the conversation immediately with: "${openingScript}"` : `When the other party speaks, respond with: "${openingScript}"`}
 
 IMPORTANT CONVERSATION RULES:
 - NEVER respond to or interpret your own previous responses
@@ -245,14 +249,59 @@ IMPORTANT CONVERSATION RULES:
           turn_detection: null, // VAD handled locally
           temperature: 0.7, // Slightly increased for more natural responses
           max_response_output_tokens: 250, // Balanced for complete responses
+          tools: [
+            {
+              type: 'function',
+              name: 'contact_extracted',
+              description: 'Call this function when you have successfully obtained the target contact information (name, title, phone/email/extension)',
+              parameters: {
+                type: 'object',
+                properties: {
+                  name: {
+                    type: 'string',
+                    description: 'Full name of the target contact person'
+                  },
+                  title: {
+                    type: 'string', 
+                    description: 'Job title or role of the contact'
+                  },
+                  phone: {
+                    type: 'string',
+                    description: 'Phone number if provided'
+                  },
+                  email: {
+                    type: 'string',
+                    description: 'Email address if provided'
+                  },
+                  extension: {
+                    type: 'string',
+                    description: 'Phone extension if provided'
+                  },
+                  department: {
+                    type: 'string',
+                    description: 'Department or division'
+                  }
+                },
+                required: ['name', 'title']
+              }
+            }
+          ]
         },
       };
 
       this.logger.debug(`🔧 Session config sent for call ${callSid}`);
       ws.send(JSON.stringify(sessionConfig));
 
-      // Wait for user to speak first - no automatic greeting
-      this.logger.log(`Waiting for user to speak first on stream ${streamSid}`);
+      if (goal) {
+        // Outbound call - initiate conversation immediately
+        this.logger.log(`Outbound call detected - AI will initiate conversation on stream ${streamSid}`);
+        setTimeout(() => {
+          this.requestResponse(streamSid, { style: 'brief' });
+        }, 1000); // Small delay to ensure session is fully established
+      } else {
+        // Inbound call - wait for user to speak first
+        this.logger.log(`Inbound call detected - waiting for user to speak first on stream ${streamSid}`);
+      }
     });
 
     ws.on('message', (data: WebSocket.Data) => {
@@ -833,6 +882,52 @@ IMPORTANT CONVERSATION RULES:
           setTimeout(async () => {
             await this.voiceService.hangupCall(session.callSid);
           }, 2000);
+        }
+        break;
+
+      case 'response.function_call_arguments.done':
+        // Handle function call completion
+        if (message.call_id && message.name === 'contact_extracted') {
+          try {
+            const args = JSON.parse(message.arguments);
+            this.logger.log(
+              `🎯 GOAL ACHIEVED for call ${callSid}: Contact extracted - ${args.name} (${args.title})`
+            );
+            
+            // Set goal achieved flag in Redis
+            await this.redis.set(
+              `call:${session.callSid}:goal_achieved`, 
+              JSON.stringify({
+                achieved: true,
+                contact: args,
+                timestamp: new Date().toISOString()
+              }), 
+              7200
+            );
+
+            // Send function call result back to OpenAI
+            const functionResult = {
+              type: 'conversation.item.create',
+              item: {
+                type: 'function_call_output',
+                call_id: message.call_id,
+                output: JSON.stringify({ success: true, message: 'Contact information recorded successfully' })
+              }
+            };
+            session.ws.send(JSON.stringify(functionResult));
+
+            // Trigger a response generation
+            const responseRequest = {
+              type: 'response.create',
+              response: {
+                modalities: ['audio', 'text']
+              }
+            };
+            session.ws.send(JSON.stringify(responseRequest));
+
+          } catch (error) {
+            this.logger.error(`Error handling contact extraction: ${error.message}`);
+          }
         }
         break;
 

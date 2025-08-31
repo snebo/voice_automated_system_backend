@@ -17,6 +17,8 @@ interface VadSession {
   heardSpeechThisTurn: boolean; // Track if we heard real speech
   audioBytesThisTurn: number; // Track audio bytes to distinguish speech from noise
   bargeInStartTime?: number; // Track barge-in start for hysteresis
+  cachedPlayingState: boolean; // Cache playing state to avoid Redis calls in audio loop
+  lastPlayingCheckTime: number; // Track when we last checked Redis for playing state
 }
 
 interface VadConfig {
@@ -65,6 +67,8 @@ export class VadService {
       heardSpeechThisTurn: false,
       audioBytesThisTurn: 0,
       bargeInStartTime: undefined,
+      cachedPlayingState: false,
+      lastPlayingCheckTime: 0,
     };
 
     this.sessions.set(streamSid, session);
@@ -227,18 +231,31 @@ export class VadService {
   }
 
   private async checkBargeIn(session: VadSession, rms: number): Promise<void> {
-    const flags = await this.redis.getJson<any>(
-      `call:${session.callSid}:flags`,
-    );
-
-    if (!flags || !flags.playing || flags.bargeIn) {
-      // Don't process barge-in if not playing or already in barge-in state
-      session.bargeInStartTime = undefined; // Reset barge-in tracking
-      return;
+    const now = Date.now();
+    
+    // Only check Redis every 100ms to reduce latency in audio loop
+    if (now - session.lastPlayingCheckTime > 100) {
+      const flags = await this.redis.getJson<any>(
+        `call:${session.callSid}:flags`,
+      );
+      
+      session.cachedPlayingState = flags?.playing || false;
+      session.lastPlayingCheckTime = now;
+      
+      // If barge-in flag is set or not playing, reset barge-in tracking
+      if (!flags || !flags.playing || flags.bargeIn) {
+        session.bargeInStartTime = undefined;
+        return;
+      }
+    } else {
+      // Use cached state for performance
+      if (!session.cachedPlayingState) {
+        session.bargeInStartTime = undefined;
+        return;
+      }
     }
 
     const bargeInThreshold = session.config.startThreshold * 4.0; // Further increased from 2.5 to 4.0 to prevent false barge-ins
-    const now = Date.now();
 
     // Check if user is speaking while bot is playing
     if (rms > bargeInThreshold) {
@@ -251,8 +268,8 @@ export class VadService {
         return; // Don't trigger yet, wait for hysteresis
       }
 
-      // Check if we've exceeded hysteresis duration (500ms)
-      if (now - session.bargeInStartTime >= 500) {
+      // Check if we've exceeded hysteresis duration (200ms)
+      if (now - session.bargeInStartTime >= 200) {
         this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
 
         // Clear any pending silence timer since user is speaking again
@@ -264,10 +281,11 @@ export class VadService {
         // Publish barge-in command
         await this.redis.publish(`call:${session.callSid}:cmd`, 'barge-in');
 
-        // Update flags
-        flags.bargeIn = true;
-        flags.playing = false;
-        await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
+        // Update flags - need to fetch current flags to update them
+        const currentFlags = await this.redis.getJson<any>(`call:${session.callSid}:flags`) || {};
+        currentFlags.bargeIn = true;
+        currentFlags.playing = false;
+        await this.redis.setJson(`call:${session.callSid}:flags`, currentFlags, 7200);
 
         // Emit barge-in event
         session.events.emit('barge_in');

@@ -419,30 +419,35 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
             `Call too short (${Math.round(callDurationSeconds)}s) - likely connection issue`,
           );
         } else {
-          // For calls long enough to potentially succeed, check goal achievement
+          // For calls long enough to potentially succeed, check real-time goal achievement
           try {
-            // Extract contacts synchronously to determine success
-            const extractionResult = await this.contactExtractionService.processCallForContacts(call.id);
+            // Check if goal was achieved in real-time during the call
+            const goalAchievedData = await this.redis.get(`call:${callSid}:goal_achieved`);
+            const hasAchievedGoal = goalAchievedData ? JSON.parse(goalAchievedData).achieved : false;
             
-            const hasAchievedGoal = extractionResult.contacts.length > 0;
-            
-            if (hasAchievedGoal) {
+            if (hasAchievedGoal && goalAchievedData) {
+              const goalData = JSON.parse(goalAchievedData);
+              const contact = goalData.contact;
+              
               await this.callStatusService.markCompleted(
                 call.id,
-                `Goal achieved - extracted ${extractionResult.contacts.length} contacts`,
+                `Goal achieved - extracted contact: ${contact.name} (${contact.title})`,
               );
               
               this.logger.log(
-                `Call ${callSid} completed successfully with ${extractionResult.contacts.length} contacts: ${extractionResult.contacts.map((c) => c.name || 'Unnamed').join(', ')}`,
+                `Call ${callSid} completed successfully with target contact: ${contact.name} (${contact.title})`,
               );
+
+              // Still run contact extraction for record keeping, but don't use it for success determination
+              await this.contactExtractionService.processCallForContacts(call.id);
             } else {
               await this.callStatusService.markFailed(
                 call.id,
-                `Goal not achieved - no contacts extracted after ${Math.round(callDurationSeconds)}s`,
+                `Goal not achieved - target contact not extracted after ${Math.round(callDurationSeconds)}s`,
               );
               
               this.logger.log(
-                `Call ${callSid} failed to achieve goal - no contacts extracted despite ${Math.round(callDurationSeconds)}s duration`,
+                `Call ${callSid} failed to achieve goal - target contact not extracted despite ${Math.round(callDurationSeconds)}s duration`,
               );
             }
           } catch (extractionError) {
