@@ -16,8 +16,24 @@ export class RedisService implements OnModuleDestroy {
     let redisConfig: any;
     
     if (redisUrl) {
-      // Use Redis URL directly - ioredis will parse it
-      redisConfig = redisUrl;
+      // Parse Redis URL for Redis Cloud compatibility
+      try {
+        const url = new URL(redisUrl);
+        redisConfig = {
+          host: url.hostname,
+          port: parseInt(url.port) || 6379,
+          username: url.username || 'default',  // Redis Cloud requires username
+          password: url.password,
+          retryStrategy: (times: number) => {
+            const delay = Math.min(times * 50, 2000);
+            return delay;
+          },
+        };
+        this.logger.log(`Connecting to Redis at ${url.hostname}:${url.port} with username: ${url.username || 'default'}`);
+      } catch (error) {
+        this.logger.error('Failed to parse REDIS_URL:', error);
+        throw error;
+      }
     } else {
       // Fall back to individual config (for local development)
       redisConfig = {
