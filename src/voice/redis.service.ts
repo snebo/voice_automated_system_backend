@@ -10,15 +10,26 @@ export class RedisService implements OnModuleDestroy {
   private readonly subClient: Redis;
 
   constructor(private readonly configService: ConfigService) {
-    const redisConfig = {
-      host: this.configService.get<string>('REDIS_HOST', 'localhost'),
-      port: this.configService.get<number>('REDIS_PORT', 6379),
-      password: this.configService.get<string>('REDIS_PASSWORD'),
-      retryStrategy: (times: number) => {
-        const delay = Math.min(times * 50, 2000);
-        return delay;
-      },
-    };
+    // Check if REDIS_URL is provided (for production environments)
+    const redisUrl = this.configService.get<string>('REDIS_URL');
+    
+    let redisConfig: any;
+    
+    if (redisUrl) {
+      // Use Redis URL directly - ioredis will parse it
+      redisConfig = redisUrl;
+    } else {
+      // Fall back to individual config (for local development)
+      redisConfig = {
+        host: this.configService.get<string>('REDIS_HOST', 'localhost'),
+        port: this.configService.get<number>('REDIS_PORT', 6379),
+        password: this.configService.get<string>('REDIS_PASSWORD'),
+        retryStrategy: (times: number) => {
+          const delay = Math.min(times * 50, 2000);
+          return delay;
+        },
+      };
+    }
 
     this.kvClient = new Redis(redisConfig);
     this.pubClient = new Redis(redisConfig);

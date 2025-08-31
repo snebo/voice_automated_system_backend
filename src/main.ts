@@ -33,9 +33,23 @@ async function bootstrap() {
     logger: logLevels,
   });
   
-  // Enable CORS for frontend development
+  // Enable CORS for frontend development and production
+  const corsOrigins = ['http://localhost:3001', 'http://localhost:3000'];
+  
+  // Add production frontend URL if specified
+  const frontendUrl = process.env.FRONTEND_URL;
+  if (frontendUrl) {
+    corsOrigins.push(frontendUrl);
+  }
+  
+  // Add any additional allowed origins from environment
+  const allowedOrigins = process.env.ALLOWED_ORIGINS;
+  if (allowedOrigins) {
+    corsOrigins.push(...allowedOrigins.split(',').map(origin => origin.trim()));
+  }
+  
   app.enableCors({
-    origin: ['http://localhost:3001', 'http://localhost:3000'],
+    origin: process.env.CORS_ORIGIN === '*' ? true : corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
