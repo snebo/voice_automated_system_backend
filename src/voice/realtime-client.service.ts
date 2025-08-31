@@ -417,7 +417,7 @@ Keep responses natural, polite, and confident.`,
         };
         // Removed verbose audio quality logging
 
-        isOpen(session.ws) {
+        if (isOpen(session.ws)) {
           session.ws.send(JSON.stringify(audioMessage));
         } else {
           this.logger.error(
@@ -434,7 +434,7 @@ Keep responses natural, polite, and confident.`,
       type: 'input_audio_buffer.commit',
     };
 
-    isOpen(session.ws) {
+    if (isOpen(session.ws)) {
       session.ws.send(JSON.stringify(commitMessage));
       // Removed verbose commit logging
     } else {
@@ -476,7 +476,7 @@ Keep responses natural, polite, and confident.`,
       },
     };
 
-    isOpen(session.ws) {
+    if (isOpen(session.ws)) {
       session.ws.send(JSON.stringify(responseMessage));
       this.logger.debug(`Requested response for stream ${streamSid}`);
     } else {
@@ -504,7 +504,7 @@ Keep responses natural, polite, and confident.`,
       type: 'response.cancel',
     };
 
-    isOpen(session.ws) {
+    if (isOpen(session.ws)) {
       session.ws.send(JSON.stringify(cancelMessage));
       this.logger.debug(`Cancelled response for stream ${streamSid}`);
     } else {
@@ -593,7 +593,7 @@ Keep responses natural, polite, and confident.`,
         audio: audioBase64,
       };
 
-      isOpen(session.ws) {
+      if (isOpen(session.ws)) {
         session.ws.send(JSON.stringify(audioMessage));
         this.logger.debug(
           `Sent ${combined.length} bytes of buffered audio to OpenAI`,
