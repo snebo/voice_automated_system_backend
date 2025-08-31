@@ -62,38 +62,56 @@ export class TtsPlayerService {
       }
 
       try {
-        // Pop next chunk from queue
+        // Check WebSocket state BEFORE consuming from queue to avoid losing chunks
+        if (ws.readyState !== ws.OPEN) {
+          this.logger.warn(`WebSocket not open for stream ${streamSid}, stopping loop`);
+          this.stopLoop(streamSid);
+          return;
+        }
+
+        // Pop next chunk from queue only if WebSocket is ready
         const queueKey = `call:${callSid}:tts:q`;
-        const chunk = await this.redis.lpop(queueKey);
+        let chunk;
+        
+        try {
+          chunk = await this.redis.lpop(queueKey);
+        } catch (error) {
+          this.logger.error(`Redis lpop failed for stream ${streamSid}: ${error.message}`);
+          // Continue without chunk to avoid stopping the loop
+        }
 
         if (chunk) {
-          // Send media frame to Twilio
-          const mediaMessage: TwilioMediaOutEvent = {
-            event: 'media',
-            streamSid,
-            media: {
-              payload: chunk, // Already base64 encoded μ-law
-            },
-          };
+          try {
+            // Send media frame to Twilio - WebSocket state already verified
+            const mediaMessage: TwilioMediaOutEvent = {
+              event: 'media',
+              streamSid,
+              media: {
+                payload: chunk, // Already base64 encoded μ-law
+              },
+            };
 
-          if (ws.readyState === ws.OPEN) {
             ws.send(JSON.stringify(mediaMessage));
-          } else {
-            this.logger.warn(`WebSocket not open for stream ${streamSid}`);
-            this.stopLoop(streamSid);
-            return;
+          } catch (error) {
+            this.logger.error(`Failed to send WebSocket message for stream ${streamSid}: ${error.message}`);
+            // Continue to avoid stopping playback for transient errors
           }
         } else {
           // Queue is empty, check if we should mark playing as false
-          const flags = await this.redis.getJson<any>(`call:${callSid}:flags`);
-          if (flags && flags.playing) {
-            // Check if queue has been empty for a bit (avoid flapping)
-            const queueLength = await this.redis.llen(queueKey);
-            if (queueLength === 0) {
-              flags.playing = false;
-              await this.redis.setJson(`call:${callSid}:flags`, flags, 7200);
-              // Removed frequent playing flag logging
+          try {
+            const flags = await this.redis.getJson<any>(`call:${callSid}:flags`);
+            if (flags && flags.playing) {
+              // Check if queue has been empty for a bit (avoid flapping)
+              const queueLength = await this.redis.llen(queueKey);
+              if (queueLength === 0) {
+                flags.playing = false;
+                await this.redis.setJson(`call:${callSid}:flags`, flags, 7200);
+                // Removed frequent playing flag logging
+              }
             }
+          } catch (error) {
+            this.logger.error(`Redis flag operations failed for call ${callSid}: ${error.message}`);
+            // Continue without updating flags to avoid stopping playback
           }
         }
       } catch (error) {
@@ -117,7 +135,17 @@ export class TtsPlayerService {
       return;
     }
 
-    this.logger.debug(`Clearing audio for stream ${streamSid}`);
+    // Check if we should actually clear or if it's a false barge-in
+    const queueKey = `call:${loop.callSid}:tts:q`;
+    const queueLength = await this.redis.llen(queueKey);
+    
+    // If queue has significant audio remaining (>10 frames = >200ms), be more cautious
+    if (queueLength > 10) {
+      this.logger.warn(`Barge-in triggered with ${queueLength} audio frames remaining - potential false trigger`);
+      // Still clear but log for debugging
+    }
+
+    this.logger.debug(`Clearing audio for stream ${streamSid} (${queueLength} frames)`);
 
     // Send clear event to Twilio
     const clearMessage: TwilioClearEvent = {
@@ -130,7 +158,6 @@ export class TtsPlayerService {
     }
 
     // Clear the TTS queue
-    const queueKey = `call:${loop.callSid}:tts:q`;
     await this.redis.del(queueKey);
 
     // Update flags

@@ -983,35 +983,53 @@ IMPORTANT CONVERSATION RULES:
     // Audio is already in g711_ulaw format, just base64 encode for Redis queue
     const muLawBase64 = muLawBuffer.toString('base64');
 
-    // Add to TTS queue with backpressure management
-    const queueKey = `call:${callSid}:tts:q`;
-    const queueLength = await this.redis.llen(queueKey);
+    try {
+      // Add to TTS queue with improved backpressure management
+      const queueKey = `call:${callSid}:tts:q`;
+      const queueLength = await this.redis.llen(queueKey);
 
-    // Cap at 40 frames (~800ms)
-    if (queueLength < 40) {
-      await this.redis.rpush(queueKey, muLawBase64);
-    } else {
-      // Drop oldest frames if queue is too long
-      await this.redis.lpop(queueKey);
-      await this.redis.rpush(queueKey, muLawBase64);
-      this.logger.warn(
-        `TTS queue overflow for call ${callSid}, dropping oldest frame`,
-      );
+      // Increased cap to 60 frames (~1200ms) to handle longer phrases
+      if (queueLength < 60) {
+        await this.redis.rpush(queueKey, muLawBase64);
+      } else {
+        // Drop oldest frames if queue is too long, but log more details
+        await this.redis.lpop(queueKey);
+        await this.redis.rpush(queueKey, muLawBase64);
+        this.logger.warn(
+          `TTS queue overflow for call ${callSid} at ${queueLength} frames, dropping oldest frame`,
+        );
+        
+        // If consistently overflowing, there may be a playback issue
+        if (queueLength > 80) {
+          this.logger.error(
+            `Critical TTS queue overflow for call ${callSid} at ${queueLength} frames - possible playback stall`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error(`Failed to add TTS chunk to queue for call ${callSid}: ${error.message}`);
+      // Don't throw - continue processing other chunks
+      return;
     }
 
     // Mark first chunk
-    const flags = await this.redis.getJson<any>(`call:${callSid}:flags`);
-    if (flags && !flags.playing) {
-      flags.playing = true;
-      await this.redis.setJson(`call:${callSid}:flags`, flags, 7200);
+    try {
+      const flags = await this.redis.getJson<any>(`call:${callSid}:flags`);
+      if (flags && !flags.playing) {
+        flags.playing = true;
+        await this.redis.setJson(`call:${callSid}:flags`, flags, 7200);
 
-      await this.redis.publish(
-        `call:${callSid}:events`,
-        JSON.stringify({
-          type: 'tts_first_chunk',
-          timestamp: new Date().toISOString(),
-        }),
-      );
+        await this.redis.publish(
+          `call:${callSid}:events`,
+          JSON.stringify({
+            type: 'tts_first_chunk',
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      }
+    } catch (error) {
+      this.logger.error(`Failed to update playing flags for call ${callSid}: ${error.message}`);
+      // Continue without updating flags - audio will still play
     }
   }
 
