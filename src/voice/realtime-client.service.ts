@@ -163,11 +163,6 @@ export class RealtimeClientService {
       // Process any buffered audio now that we're connected
       this.processBufferedAudio(callSid, streamSid);
 
-      // Greeting instruction
-      const greetingInstruction = hospital
-        ? `Start by saying "Hello, am I speaking with ${hospital}?"`
-        : `Start by saying "Hello"`; // Simple, not over-eager
-
       // Defaults
       let primaryGoal =
         'connect with the person responsible for physician staffing and get their contact details';
@@ -203,7 +198,7 @@ export class RealtimeClientService {
         type: 'session.update',
         session: {
           modalities: ['text', 'audio'],
-          instructions: `${greetingInstruction}
+          instructions: `Wait silently for the other party to speak first. Do not initiate the conversation.
 
 You are Stephanie, a friendly staffing coordinator calling on behalf of Adorable Medical Staffing. Your goal is to connect with ${departmentFocus}.
 Primary goal: ${primaryGoal}.
@@ -234,7 +229,7 @@ HOLD HANDLING:
 - Exit HOLD MODE when a human resumes conversation (e.g. "Hello", "Are you there?", "Thank you for holding")  
 - When resuming, respond naturally: "Yes, I'm here" or "Thank you for holding"  
 
-Opening script: "${openingScript}"
+When the other party speaks, respond with: "${openingScript}"
 
 IMPORTANT CONVERSATION RULES:
 - NEVER respond to or interpret your own previous responses
@@ -249,30 +244,15 @@ IMPORTANT CONVERSATION RULES:
           input_audio_transcription: { model: 'whisper-1' },
           turn_detection: null, // VAD handled locally
           temperature: 0.7, // Slightly increased for more natural responses
-          max_response_output_tokens: 150, // Reduced to encourage shorter responses
+          max_response_output_tokens: 250, // Balanced for complete responses
         },
       };
 
       this.logger.debug(`🔧 Session config sent for call ${callSid}`);
       ws.send(JSON.stringify(sessionConfig));
 
-      // Request initial greeting after short delay
-      setTimeout(() => {
-        if (
-          session.ws.readyState === session.ws.OPEN &&
-          !session.responseInProgress
-        ) {
-          session.responseInProgress = true;
-          const greetingRequest = {
-            type: 'response.create',
-            response: {
-              modalities: ['text', 'audio'],
-            },
-          };
-          session.ws.send(JSON.stringify(greetingRequest));
-          this.logger.log(`Requested initial greeting for stream ${streamSid}`);
-        }
-      }, 250); // slightly longer for pipeline stability
+      // Wait for user to speak first - no automatic greeting
+      this.logger.log(`Waiting for user to speak first on stream ${streamSid}`);
     });
 
     ws.on('message', (data: WebSocket.Data) => {

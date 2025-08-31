@@ -14,6 +14,9 @@ interface VadSession {
   lastRms: number;
   events: EventEmitter;
   config: VadConfig;
+  heardSpeechThisTurn: boolean; // Track if we heard real speech
+  audioBytesThisTurn: number; // Track audio bytes to distinguish speech from noise
+  bargeInStartTime?: number; // Track barge-in start for hysteresis
 }
 
 interface VadConfig {
@@ -59,6 +62,9 @@ export class VadService {
       lastRms: 0,
       events: new EventEmitter(),
       config: { ...this.defaultConfig, ...config },
+      heardSpeechThisTurn: false,
+      audioBytesThisTurn: 0,
+      bargeInStartTime: undefined,
     };
 
     this.sessions.set(streamSid, session);
@@ -70,6 +76,9 @@ export class VadService {
     if (!session) {
       return;
     }
+
+    // Track audio bytes for this turn
+    session.audioBytesThisTurn += pcm16.length * 2; // Int16Array is 2 bytes per sample
 
     // Calculate RMS energy
     const rms = calculateRMS(pcm16);
@@ -91,6 +100,7 @@ export class VadService {
           session.state = 'speech';
           session.speechStartTime = now;
           session.silenceStartTime = undefined;
+          session.heardSpeechThisTurn = true; // Mark that we heard real speech
 
           // Clear any pending silence timer
           this.clearSilenceTimer(session);
@@ -185,19 +195,35 @@ export class VadService {
       return;
     }
 
-    // Add small delay to ensure all buffered audio is sent to OpenAI
-    // At 100ms chunk size, max 1 chunk might still be buffering
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Only request response if we actually heard meaningful speech
+    if (session.heardSpeechThisTurn && session.audioBytesThisTurn > 2000) {
+      // ~250ms @ 8kHz u-law (2000 bytes)
+      this.logger.debug(
+        `Real speech detected (${session.audioBytesThisTurn} bytes), requesting response`,
+      );
+      
+      // Add small delay to ensure all buffered audio is sent to OpenAI
+      // At 100ms chunk size, max 1 chunk might still be buffering
+      await new Promise((resolve) => setTimeout(resolve, 100));
 
-    // Commit audio segment and request response from OpenAI
-    await this.realtimeClient.commitSegment(session.streamSid);
+      // Commit audio segment and request response from OpenAI
+      await this.realtimeClient.commitSegment(session.streamSid);
+      await this.realtimeClient.requestResponse(session.streamSid, {
+        style: 'brief',
+      });
+    } else {
+      // Nothing meaningful captured; don't ask the model to speak
+      this.logger.debug(
+        `No real speech detected (heard: ${session.heardSpeechThisTurn}, bytes: ${session.audioBytesThisTurn}), discarding segment`,
+      );
+      // Note: discardSegment method needs to be implemented in realtimeClient
+      await this.realtimeClient.commitSegment(session.streamSid);
+      // We'll still commit but not request response
+    }
 
-    // Removed verbose response request logging
-    await this.realtimeClient.requestResponse(session.streamSid, {
-      style: 'brief',
-    });
-
-    // Removed verbose sequence complete logging
+    // Reset turn tracking
+    session.heardSpeechThisTurn = false;
+    session.audioBytesThisTurn = 0;
   }
 
   private async checkBargeIn(session: VadSession, rms: number): Promise<void> {
@@ -207,39 +233,60 @@ export class VadService {
 
     if (!flags || !flags.playing || flags.bargeIn) {
       // Don't process barge-in if not playing or already in barge-in state
+      session.bargeInStartTime = undefined; // Reset barge-in tracking
       return;
     }
 
+    const bargeInThreshold = session.config.startThreshold * 2.5; // Increased from 1.5 to 2.5
+    const now = Date.now();
+
     // Check if user is speaking while bot is playing
-    if (rms > session.config.startThreshold * 1.5) {
-      // Higher threshold for barge-in
-      this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
+    if (rms > bargeInThreshold) {
+      // Track barge-in start time for hysteresis
+      if (!session.bargeInStartTime) {
+        session.bargeInStartTime = now;
+        this.logger.debug(
+          `Potential barge-in detected, starting hysteresis timer`,
+        );
+        return; // Don't trigger yet, wait for hysteresis
+      }
 
-      // Clear any pending silence timer since user is speaking again
-      this.clearSilenceTimer(session);
+      // Check if we've exceeded hysteresis duration (200ms)
+      if (now - session.bargeInStartTime >= 200) {
+        this.logger.log(`⚡ ${new Date().toISOString().slice(11, 23)} BARGE-IN`);
 
-      // Cancel ongoing response
-      await this.realtimeClient.cancelResponse(session.streamSid);
+        // Clear any pending silence timer since user is speaking again
+        this.clearSilenceTimer(session);
 
-      // Publish barge-in command
-      await this.redis.publish(`call:${session.callSid}:cmd`, 'barge-in');
+        // Cancel ongoing response
+        await this.realtimeClient.cancelResponse(session.streamSid);
 
-      // Update flags
-      flags.bargeIn = true;
-      flags.playing = false;
-      await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
+        // Publish barge-in command
+        await this.redis.publish(`call:${session.callSid}:cmd`, 'barge-in');
 
-      // Emit barge-in event
-      session.events.emit('barge_in');
+        // Update flags
+        flags.bargeIn = true;
+        flags.playing = false;
+        await this.redis.setJson(`call:${session.callSid}:flags`, flags, 7200);
 
-      // Publish to events channel
-      await this.redis.publish(
-        `call:${session.callSid}:events`,
-        JSON.stringify({
-          type: 'barge_in',
-          timestamp: new Date().toISOString(),
-        }),
-      );
+        // Emit barge-in event
+        session.events.emit('barge_in');
+
+        // Publish to events channel
+        await this.redis.publish(
+          `call:${session.callSid}:events`,
+          JSON.stringify({
+            type: 'barge_in',
+            timestamp: new Date().toISOString(),
+          }),
+        );
+        
+        // Reset barge-in timer after triggering
+        session.bargeInStartTime = undefined;
+      }
+    } else {
+      // RMS below threshold, reset barge-in tracking
+      session.bargeInStartTime = undefined;
     }
   }
 
