@@ -92,3 +92,50 @@ model IvrStep {
   
   @@index([callId, seq])
 }
+
+model Business {
+  id                String    @id @default(cuid())
+  name              String    // Business name
+  normalizedName    String    // Lowercase, trimmed version for duplicate checking
+  type              String?   // Business type/category
+  address           String?   // Full address
+  normalizedAddress String?   // Normalized address for duplicate checking
+  city              String?   // City extracted from address
+  state             String?   // State extracted from address
+  phone             String?   // Phone number
+  normalizedPhone   String?   // Cleaned phone number (digits only)
+  website           String?   // Website URL
+  rating            Float?    // Business rating
+  hours             String?   // Business hours
+  description       String?   // Business description
+  googlePlaceId     String?   // Google Place ID if available
+  latitude          String?   // GPS coordinates
+  longitude         String?   // GPS coordinates
+  
+  // Scraping metadata
+  sourceQuery       String?   // The search query used to find this business
+  lastScrapedAt     DateTime  @default(now()) // When this was last found/updated
+  scrapedCount      Int       @default(1) // How many times we've seen this business
+  isActive          Boolean   @default(true) // Whether this business is still active
+  
+  // Call tracking
+  called            Boolean   @default(false) // Whether this business has been called
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  // Unique constraint to prevent duplicates based on name + address
+  @@unique([normalizedName, normalizedAddress], name: "unique_business_name_address")
+  
+  // Unique constraint for phone numbers (if available)
+  @@unique([normalizedPhone], name: "unique_phone")
+  
+  // Indexes for efficient searching
+  @@index([normalizedName])
+  @@index([normalizedAddress])
+  @@index([city, state])
+  @@index([type])
+  @@index([lastScrapedAt])
+  @@index([googlePlaceId])
+  @@index([called]) // For filtering by call status
+}

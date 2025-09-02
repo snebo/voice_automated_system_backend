@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 import { Injectable } from '@nestjs/common';
 import { Browser, Page } from 'puppeteer';
+import { BusinessService, ScrapedBusinessData } from './business.service';
 const puppeteer = require('puppeteer-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 
@@ -44,12 +45,11 @@ interface BusinessResult {
 export class ScraperService {
   /**
    * Constructor for the ScraperService
-   * Future dependencies like HttpService, CacheService, or PrismaService
-   * can be injected here
+   * Injects BusinessService for database operations and duplicate handling
    */
-  constructor() {
+  constructor(private readonly businessService: BusinessService) {
     // Initialize any required services or configurations
-    console.log('ScraperService initialized');
+    console.log('ScraperService initialized with database integration');
   }
 
   /**
@@ -174,7 +174,16 @@ export class ScraperService {
           console.warn('2. Anti-bot detection');
           console.warn('3. No results for the search query');
           console.warn('4. Network or loading issues');
+          return localPlacesInfo;
         }
+
+        // Save scraped businesses to database with duplicate handling
+        console.log('Saving businesses to database...');
+        await this.saveBatchToDatabase(localPlacesInfo, {
+          businessType: params.businessType,
+          location: params.location,
+        });
+
       } catch (scrapeError) {
         console.error('Error during scraping process:', scrapeError);
         // Don't throw here, return empty array with warning
@@ -385,4 +394,83 @@ export class ScraperService {
       }),
     );
   }
+
+  /**
+   * Converts BusinessResult array to ScrapedBusinessData array for database saving
+   */
+  private convertToScrapedData(
+    businesses: BusinessResult[],
+    searchParams: { businessType?: string; location?: string }
+  ): ScrapedBusinessData[] {
+    return businesses.map((business) => ({
+      name: business.name,
+      type: business.type,
+      location: business.location,
+      phone: business.phone,
+      website: business.website,
+      rating: business.rating,
+      hours: business.hours,
+      description: business.description,
+      id: business.id, // This is the Google Place ID
+      latitude: undefined, // Would need to extract from GPS coordinates if available
+      longitude: undefined,
+      sourceQuery: searchParams.businessType && searchParams.location 
+        ? `${searchParams.businessType} in ${searchParams.location}`
+        : undefined,
+    }));
+  }
+
+  /**
+   * Saves a batch of scraped businesses to the database
+   * Handles duplicates automatically using the BusinessService
+   */
+  private async saveBatchToDatabase(
+    businesses: BusinessResult[],
+    searchParams: { businessType?: string; location?: string },
+    options: {
+      updateExisting?: boolean;
+    } = {}
+  ): Promise<{
+    saved: number;
+    created: number;
+    updated: number;
+    skipped: number;
+  }> {
+    try {
+      // Convert to the format expected by BusinessService
+      const scrapedData = this.convertToScrapedData(businesses, searchParams);
+
+      // Save to database with duplicate handling
+      const result = await this.businessService.saveBatchBusinesses(scrapedData, {
+        updateExisting: options.updateExisting !== false, // Default to true
+        sourceQuery: searchParams.businessType && searchParams.location 
+          ? `${searchParams.businessType} in ${searchParams.location}`
+          : undefined,
+      });
+
+      console.log(`📊 Database save results:`);
+      console.log(`   ✅ Created: ${result.created} new businesses`);
+      console.log(`   🔄 Updated: ${result.updated} existing businesses`);
+      console.log(`   ⏭️  Skipped: ${result.skipped} duplicates`);
+      console.log(`   💾 Total saved: ${result.saved.length}`);
+
+      return {
+        saved: result.saved.length,
+        created: result.created,
+        updated: result.updated,
+        skipped: result.skipped,
+      };
+
+    } catch (error) {
+      console.error('Error saving businesses to database:', error);
+      // Don't throw - let the scraping continue even if database save fails
+      return {
+        saved: 0,
+        created: 0,
+        updated: 0,
+        skipped: 0,
+      };
+    }
+  }
+
 }

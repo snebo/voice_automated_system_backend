@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ScraperController } from './scraper.controller';
 import { ScraperService } from './scraper.service';
+import { BusinessService } from './business.service';
+import { PrismaService } from '../common/prisma.service';
 
 /**
  * ScraperModule is a NestJS module that encapsulates all scraping-related functionality.
@@ -18,21 +20,26 @@ import { ScraperService } from './scraper.service';
   
   // Providers array defines the services and other providers that belong to this module
   // These are instantiated by the NestJS injector and can be shared across the module
-  providers: [ScraperService],
+  providers: [
+    ScraperService,
+    BusinessService, // Handles database operations and duplicate detection
+    PrismaService,   // Provides database access
+  ],
   
   // Exports array defines which providers should be available to other modules
-  // that import this module. This allows other modules to use ScraperService
-  exports: [ScraperService],
+  // that import this module. This allows other modules to use these services
+  exports: [
+    ScraperService,
+    BusinessService,
+    PrismaService,
+  ],
   
   // Imports array would include other modules that this module depends on
-  // For example, if we need HttpModule for making HTTP requests,
-  // or DatabaseModule for database operations, they would be listed here
   imports: [
     // Future imports might include:
     // HttpModule,           // For making HTTP requests to external APIs
     // CacheModule,          // For caching scraped results
     // ConfigModule,         // For configuration management
-    // DatabaseModule,       // For storing scraped data
   ],
 })
 export class ScraperModule {
@@ -41,7 +48,7 @@ export class ScraperModule {
    * Can be used for module initialization logic if needed
    */
   constructor() {
-    console.log('ScraperModule has been initialized');
+    console.log('ScraperModule has been initialized with database integration');
   }
 
   /**
