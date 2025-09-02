@@ -74,9 +74,14 @@ export class ScraperService {
     let page: Page;
 
     try {
-      // Try launching browser with comprehensive Chrome arguments for WSL/Linux
+      // Try launching browser with comprehensive Chrome arguments for WSL/Linux and Render deployment
+      const isProduction = process.env.NODE_ENV === 'production';
+      
       browser = await puppeteer.launch({
         headless: true, // Changed to headless for better compatibility
+        executablePath: isProduction 
+          ? process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/google-chrome-stable'
+          : undefined,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
@@ -95,6 +100,12 @@ export class ScraperService {
           '--disable-renderer-backgrounding',
           '--disable-features=TranslateUI',
           '--disable-ipc-flooding-protection',
+          // Additional args for Render deployment
+          '--disable-web-security',
+          '--disable-features=VizDisplayCompositor',
+          '--single-process',
+          '--memory-pressure-off',
+          '--max_old_space_size=4096',
         ],
       });
 
