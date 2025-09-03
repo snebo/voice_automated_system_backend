@@ -38,7 +38,6 @@ RUN npm ci
 
 # 4) Copy source and build
 COPY . .
-RUN npx prisma migrate deploy
 
 RUN npm run build
 
