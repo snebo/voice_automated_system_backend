@@ -53,6 +53,92 @@ export class ScraperService {
   }
 
   /**
+   * Launches browser with fallback strategy for different deployment environments
+   * Tries multiple configurations to ensure compatibility across platforms
+   */
+  private async launchBrowserWithFallback(): Promise<Browser> {
+    const isProduction = process.env.NODE_ENV === 'production';
+    
+    // Get custom args from environment variable if set
+    const customArgs = process.env.PUPPETEER_ARGS ? 
+      process.env.PUPPETEER_ARGS.split(',').map(arg => arg.trim()) : [];
+
+    // Base arguments that work in most environments
+    const baseArgs = [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--no-first-run',
+      '--disable-extensions',
+      '--disable-default-apps',
+    ];
+
+    // Production-specific arguments for container environments
+    const productionArgs = [
+      ...baseArgs,
+      '--single-process',
+      '--no-zygote',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-features=TranslateUI,VizDisplayCompositor',
+      '--memory-pressure-off',
+    ];
+
+    // Development arguments
+    const developmentArgs = [
+      ...baseArgs,
+      '--disable-accelerated-2d-canvas',
+      '--disable-translate',
+      '--disable-device-discovery-notifications',
+      '--disable-software-rasterizer',
+      '--disable-ipc-flooding-protection',
+      '--disable-web-security',
+    ];
+
+    const argsToUse = customArgs.length > 0 ? customArgs :
+                      isProduction ? productionArgs : developmentArgs;
+
+    const launchOptions = {
+      headless: true,
+      args: argsToUse,
+    };
+
+    console.log(`Launching browser in ${isProduction ? 'production' : 'development'} mode`);
+    console.log(`Using args: ${argsToUse.join(' ')}`);
+
+    try {
+      // First attempt with configured args
+      return await puppeteer.launch(launchOptions);
+    } catch (error) {
+      console.warn('First browser launch attempt failed:', error.message);
+      
+      try {
+        // Fallback attempt with minimal args
+        console.log('Trying fallback launch with minimal args...');
+        return await puppeteer.launch({
+          headless: true,
+          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        });
+      } catch (fallbackError) {
+        console.error('Fallback browser launch also failed:', fallbackError.message);
+        
+        // Last resort - try without any custom args
+        console.log('Trying last resort launch without custom args...');
+        try {
+          return await puppeteer.launch({
+            headless: true,
+          });
+        } catch (lastResortError) {
+          console.error('All browser launch attempts failed');
+          throw new Error(`Browser initialization failed: ${error.message}`);
+        }
+      }
+    }
+  }
+
+  /**
    * Main method to scrape businesses based on search parameters
    * This method will coordinate the scraping process and return
    * normalized business data
@@ -74,29 +160,8 @@ export class ScraperService {
     let page: Page;
 
     try {
-      // Try launching browser with comprehensive Chrome arguments for WSL/Linux
-      browser = await puppeteer.launch({
-        headless: true, // Changed to headless for better compatibility
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-accelerated-2d-canvas',
-          '--no-first-run',
-          '--no-zygote',
-          '--disable-gpu',
-          '--disable-extensions',
-          '--disable-default-apps',
-          '--disable-translate',
-          '--disable-device-discovery-notifications',
-          '--disable-software-rasterizer',
-          '--disable-background-timer-throttling',
-          '--disable-backgrounding-occluded-windows',
-          '--disable-renderer-backgrounding',
-          '--disable-features=TranslateUI',
-          '--disable-ipc-flooding-protection',
-        ],
-      });
+      // Launch browser with fallback strategy for different environments
+      browser = await this.launchBrowserWithFallback();
 
       page = await browser.newPage();
 
