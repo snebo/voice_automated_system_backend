@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { CallStatus } from '@prisma/client';
+import { CallStatus, SpeakerRole } from '@prisma/client';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
