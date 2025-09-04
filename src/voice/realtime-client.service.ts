@@ -13,6 +13,8 @@ import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { TranscriptService } from './services/transcript.service';
 import { VoiceService } from './voice.service';
 
+type ResponseState = 'idle' | 'requesting' | 'streaming' | 'done' | 'cancelled';
+
 interface RealtimeSession {
   ws: WebSocket;
   callSid: string;
@@ -21,8 +23,13 @@ interface RealtimeSession {
   isConnected: boolean;
   audioBuffer: Buffer[];
   streamAudioBuffers: Map<string, Buffer[]>; // Per-stream audio buffers
-  responseInProgress: boolean; // Track if OpenAI is generating a response
-  responseId?: string; // Track the current response ID
+  // Enhanced response tracking with turn controller
+  responseState: ResponseState; // State machine for response lifecycle
+  currentTurnId: number; // Monotonic turn counter
+  activeResponseId?: string; // Currently active response ID
+  responseIdToTurnId: Map<string, number>; // Maps response IDs to turn IDs
+  lastResponseTimestamp?: number; // For timeout detection
+  suppressNextResponse?: boolean; // Flag to skip next response after barge-in
 }
 
 @Injectable()
@@ -125,8 +132,13 @@ export class RealtimeClientService {
       isConnected: false,
       audioBuffer: [],
       streamAudioBuffers: new Map([[streamSid, []]]),
-      responseInProgress: false,
-      responseId: undefined,
+      // Initialize enhanced response tracking
+      responseState: 'idle',
+      currentTurnId: 0,
+      activeResponseId: undefined,
+      responseIdToTurnId: new Map(),
+      lastResponseTimestamp: undefined,
+      suppressNextResponse: false,
     };
 
     this.sessions.set(callSid, session);
@@ -383,7 +395,8 @@ IMPORTANT CONVERSATION RULES:
     }
 
     // For g711_ulaw, send raw μ-law data directly to OpenAI
-    const bytesPerChunk = 480; // 200ms at 8kHz (better for speech recognition)
+    // Standardize on 320 bytes (40ms at 8kHz) for consistent chunking
+    const bytesPerChunk = 320; // 40ms at 8kHz (optimal for low latency)
 
     // Add to the current stream's buffer
     const streamBuffer = session.streamAudioBuffers.get(streamSid) || [];
@@ -507,15 +520,31 @@ IMPORTANT CONVERSATION RULES:
       return;
     }
 
-    // Check if response is already in progress
-    if (session.responseInProgress) {
+    // Check if we should suppress this response (e.g., after barge-in)
+    if (session.suppressNextResponse) {
+      this.logger.debug(
+        `Response suppressed for call ${callSid} due to recent barge-in`,
+      );
+      session.suppressNextResponse = false;
+      return;
+    }
+
+    // Check response state machine
+    if (session.responseState !== 'idle' && session.responseState !== 'done' && session.responseState !== 'cancelled') {
       this.logger.warn(
-        `Response already in progress for call ${callSid}, skipping request`,
+        `Response already in state '${session.responseState}' for call ${callSid} (turn ${session.currentTurnId}), skipping request`,
       );
       return;
     }
 
-    session.responseInProgress = true;
+    // Increment turn ID for new response
+    session.currentTurnId++;
+    session.responseState = 'requesting';
+    session.lastResponseTimestamp = Date.now();
+
+    this.logger.log(
+      `🎯 Requesting response for call ${callSid}, turn ${session.currentTurnId}`,
+    );
 
     const responseMessage = {
       type: 'response.create',
@@ -527,13 +556,15 @@ IMPORTANT CONVERSATION RULES:
 
     if (isOpen(session.ws)) {
       session.ws.send(JSON.stringify(responseMessage));
-      this.logger.debug(`Requested response for stream ${streamSid}`);
+      this.logger.debug(
+        `Sent response.create for stream ${streamSid}, turn ${session.currentTurnId}`,
+      );
     } else {
       this.logger.error(
         `WebSocket not open during response request for stream ${streamSid}`,
       );
       session.isConnected = false;
-      session.responseInProgress = false; // Reset on error
+      session.responseState = 'idle'; // Reset on error
     }
   }
 
@@ -547,7 +578,16 @@ IMPORTANT CONVERSATION RULES:
       return;
     }
 
-    // No queue to flush - direct μ-law processing
+    // Advance turn ID to invalidate any pending responses
+    const previousTurnId = session.currentTurnId;
+    session.currentTurnId++;
+    session.responseState = 'cancelled';
+    session.activeResponseId = undefined;
+    session.suppressNextResponse = true; // Suppress the next response after barge-in
+    
+    this.logger.log(
+      `🛑 Cancelling response for call ${callSid}, advancing turn ${previousTurnId} -> ${session.currentTurnId}`,
+    );
 
     const cancelMessage = {
       type: 'response.cancel',
@@ -555,7 +595,9 @@ IMPORTANT CONVERSATION RULES:
 
     if (isOpen(session.ws)) {
       session.ws.send(JSON.stringify(cancelMessage));
-      this.logger.debug(`Cancelled response for stream ${streamSid}`);
+      this.logger.debug(
+        `Sent response.cancel for stream ${streamSid}, now on turn ${session.currentTurnId}`,
+      );
     } else {
       this.logger.error(
         `WebSocket not open during cancellation for stream ${streamSid}`,
@@ -626,7 +668,8 @@ IMPORTANT CONVERSATION RULES:
     }
 
     // Use the same chunking logic as the regular appendAudio
-    const bytesPerChunk = 1600; // 200ms at 8kHz
+    // Standardized to match regular audio processing
+    const bytesPerChunk = 320; // 40ms at 8kHz (consistent with appendAudio)
     const totalBytes = session.audioBuffer.reduce(
       (sum, buf) => sum + buf.length,
       0,
@@ -687,7 +730,63 @@ IMPORTANT CONVERSATION RULES:
       return;
     }
 
-    // Removed verbose OpenAI message logging
+    // Validate response ID for response-related messages
+    if (message.type && message.type.startsWith('response.') && message.response_id) {
+      // Check if this response belongs to the current turn
+      const responseTurnId = session.responseIdToTurnId.get(message.response_id);
+      
+      if (responseTurnId !== undefined && responseTurnId !== session.currentTurnId) {
+        this.logger.debug(
+          `⚠️ Ignoring stale response event '${message.type}' for response ${message.response_id} ` +
+          `(turn ${responseTurnId}) - current turn is ${session.currentTurnId}`,
+        );
+        return;
+      }
+      
+      // If it's a new response starting, record its turn ID and reserve transcript
+      if (message.type === 'response.output_item.added' && !responseTurnId) {
+        session.responseIdToTurnId.set(message.response_id, session.currentTurnId);
+        session.activeResponseId = message.response_id;
+        this.logger.debug(
+          `📝 Registered response ${message.response_id} for turn ${session.currentTurnId}`,
+        );
+
+        // Pre-allocate assistant transcript sequence for proper ordering
+        try {
+          const prisma = this.coldStartService.getPrismaClient();
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            const reservedSeq = await this.transcriptService.reserveTranscriptTurn(
+              call.id,
+              SpeakerRole.ASSISTANT,
+              { 
+                responseId: message.response_id,
+                turnId: session.currentTurnId,
+                responseStartTime: Date.now()
+              }
+            );
+
+            // Store in Redis for later use
+            await this.redis.set(
+              `call:${session.callSid}:transcript:assistant:${message.response_id}`,
+              reservedSeq.toString(),
+              300, // 5 minute TTL
+            );
+
+            this.logger.debug(
+              `Reserved assistant transcript seq ${reservedSeq} for response ${message.response_id}`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(`Failed to reserve assistant transcript: ${error.message}`);
+          // Continue without reservation - will fallback to normal behavior
+        }
+      }
+    }
 
     switch (message.type) {
       case 'session.created':
@@ -724,12 +823,36 @@ IMPORTANT CONVERSATION RULES:
             });
 
             if (call) {
-              await this.transcriptService.addHumanTranscript(
-                call.id,
-                transcript,
-                new Date(), // startedAt - approximation
-                new Date(), // endedAt - approximation
-              );
+              // Check for reserved transcript sequence from VAD
+              const reservedSeqStr = await this.redis.get(`call:${session.callSid}:transcript:reserved`);
+              
+              if (reservedSeqStr) {
+                // Update reserved transcript with actual content
+                const reservedSeq = parseInt(reservedSeqStr, 10);
+                await this.transcriptService.updateReservedTranscript(
+                  call.id,
+                  reservedSeq,
+                  transcript,
+                  new Date(), // startedAt - will use better timing later
+                  new Date(), // endedAt - will use better timing later
+                  { source: 'openai_asr_final' }
+                );
+                
+                // Clear the reservation
+                await this.redis.del(`call:${session.callSid}:transcript:reserved`);
+                
+                this.logger.debug(
+                  `Updated reserved transcript seq ${reservedSeq} for call ${session.callSid}`,
+                );
+              } else {
+                // Fallback to normal behavior if no reservation
+                await this.transcriptService.addHumanTranscript(
+                  call.id,
+                  transcript,
+                  new Date(), // startedAt - approximation
+                  new Date(), // endedAt - approximation
+                );
+              }
 
               // Check if this transcript indicates resuming from hold
               await this.checkForHoldResume(
@@ -813,11 +936,11 @@ IMPORTANT CONVERSATION RULES:
       case 'response.audio.delta':
         // Handle TTS audio chunks (direct g711_ulaw format, ready for Twilio)
         if (message.delta) {
-          // Track first audio chunk for timing
-          if (!session.responseInProgress) {
-            session.responseInProgress = true;
+          // Update state machine on first audio chunk
+          if (session.responseState === 'requesting') {
+            session.responseState = 'streaming';
             this.logger.log(
-              `🔊 Audio streaming STARTED for response on call ${callSid}`
+              `🔊 Audio streaming STARTED for response ${message.response_id} on call ${callSid} (turn ${session.currentTurnId})`
             );
           }
           
@@ -847,10 +970,10 @@ IMPORTANT CONVERSATION RULES:
 
       case 'response.audio.done':
         // Mark audio streaming complete
-        if (session.responseInProgress) {
-          session.responseInProgress = false;
+        if (session.responseState === 'streaming') {
+          session.responseState = 'done';
           this.logger.log(
-            `🔊 Audio streaming COMPLETED for response on call ${callSid}`
+            `🔊 Audio streaming COMPLETED for response ${message.response_id} on call ${callSid} (turn ${session.currentTurnId})`
           );
         }
         break;
@@ -876,11 +999,40 @@ IMPORTANT CONVERSATION RULES:
             });
 
             if (call) {
-              await this.transcriptService.addAssistantTranscript(
-                call.id,
-                aiTranscript,
-                { responseId: message.response_id }, // Store response metadata
+              // Check for reserved assistant transcript sequence
+              const reservedSeqStr = await this.redis.get(
+                `call:${session.callSid}:transcript:assistant:${message.response_id}`
               );
+              
+              if (reservedSeqStr) {
+                // Update reserved transcript with actual content
+                const reservedSeq = parseInt(reservedSeqStr, 10);
+                await this.transcriptService.updateReservedTranscript(
+                  call.id,
+                  reservedSeq,
+                  aiTranscript,
+                  new Date(), // startedAt - will use better timing later
+                  new Date(), // endedAt - will use better timing later
+                  { 
+                    responseId: message.response_id,
+                    source: 'openai_response_complete'
+                  }
+                );
+                
+                // Clear the reservation
+                await this.redis.del(`call:${session.callSid}:transcript:assistant:${message.response_id}`);
+                
+                this.logger.debug(
+                  `Updated reserved assistant transcript seq ${reservedSeq} for response ${message.response_id}`,
+                );
+              } else {
+                // Fallback to normal behavior if no reservation
+                await this.transcriptService.addAssistantTranscript(
+                  call.id,
+                  aiTranscript,
+                  { responseId: message.response_id }, // Store response metadata
+                );
+              }
 
               // Check if AI is acknowledging hold
               await this.checkForHoldAcknowledgment(
@@ -901,7 +1053,7 @@ IMPORTANT CONVERSATION RULES:
           this.logger.log(`🔚 AI ending call ${callSid}: "${aiTranscript}"`);
           
           // Check if audio is still streaming
-          if (session.responseInProgress) {
+          if (session.responseState === 'streaming') {
             this.logger.warn(
               `⚠️ HANGUP SCHEDULED WHILE AUDIO STILL STREAMING for call ${callSid}!`
             );
@@ -914,7 +1066,7 @@ IMPORTANT CONVERSATION RULES:
           
           setTimeout(async () => {
             // Double-check if audio is done before hanging up
-            if (session.responseInProgress) {
+            if (session.responseState === 'streaming') {
               this.logger.warn(
                 `⚠️ AUDIO STILL STREAMING at hangup time for call ${callSid}, waiting more...`
               );
@@ -979,14 +1131,11 @@ IMPORTANT CONVERSATION RULES:
             };
             session.ws.send(JSON.stringify(functionResult));
 
-            // Trigger a response generation
-            const responseRequest = {
-              type: 'response.create',
-              response: {
-                modalities: ['audio', 'text']
-              }
-            };
-            session.ws.send(JSON.stringify(responseRequest));
+            // DO NOT trigger a new response here - let VAD handle turn management
+            // This prevents duplicate responses when function completes
+            this.logger.debug(
+              `Function result sent for call ${callSid}, response will be triggered by VAD if needed`
+            );
 
           } catch (error) {
             this.logger.error(`Error handling contact extraction: ${error.message}`);
@@ -1007,24 +1156,28 @@ IMPORTANT CONVERSATION RULES:
           this.logger.warn(
             `Resetting response state due to concurrent response error for call ${callSid}`,
           );
-          session.responseInProgress = false;
-          session.responseId = undefined;
+          session.responseState = 'idle';
+          session.activeResponseId = undefined;
+          // Advance turn to invalidate any pending responses
+          session.currentTurnId++;
         }
         break;
 
       case 'response.output_item.added':
-        // Track response ID for state management
-        if (message.response_id && session) {
-          session.responseId = message.response_id;
-        }
+        // Already handled in validation section above
+        // Response ID registration happens there
         break;
 
       case 'response.done':
         // Reset response state when response completes
         if (session) {
-          session.responseInProgress = false;
-          session.responseId = undefined;
-          this.logger.debug(`Response completed for call ${callSid}`);
+          const previousState = session.responseState;
+          session.responseState = 'done';
+          session.activeResponseId = undefined;
+          session.suppressNextResponse = false; // Clear suppression after full response cycle
+          this.logger.log(
+            `✅ Response ${message.response_id} completed for call ${callSid} (turn ${session.currentTurnId}, was ${previousState})`
+          );
         }
         break;
 
@@ -1051,29 +1204,59 @@ IMPORTANT CONVERSATION RULES:
       const queueKey = `call:${callSid}:tts:q`;
       const queueLength = await this.redis.llen(queueKey);
 
-      // Increased cap to 100 frames (~2000ms) to handle longer phrases
-      if (queueLength < 100) {
+      // Implement backpressure instead of dropping audio
+      // When queue is full, we pause accepting new TTS but don't drop existing audio
+      if (queueLength < 80) {
+        // Normal operation - add to queue
         await this.redis.rpush(queueKey, muLawBase64);
         
         // Log when queue is getting full
-        if (queueLength > 80) {
-          this.logger.warn(
-            `TTS queue getting full for call ${callSid}: ${queueLength} frames`
+        if (queueLength > 60) {
+          this.logger.debug(
+            `TTS queue filling for call ${callSid}: ${queueLength} frames`
           );
         }
-      } else {
-        // Drop oldest frames if queue is too long, but log more details
-        await this.redis.lpop(queueKey);
+      } else if (queueLength < 100) {
+        // Soft limit - still accept but warn about backpressure
         await this.redis.rpush(queueKey, muLawBase64);
-        this.logger.error(
-          `❌ TTS QUEUE OVERFLOW for call ${callSid} at ${queueLength} frames - AUDIO WILL BE CUT OFF!`,
+        this.logger.warn(
+          `⚠️ TTS queue backpressure for call ${callSid}: ${queueLength} frames - slowing TTS generation`
         );
         
-        // If consistently overflowing, there may be a playback issue
-        if (queueLength > 80) {
+        // Signal to OpenAI to slow down if possible (via response moderation)
+        const session = this.sessions.get(callSid);
+        if (session && session.responseState === 'idle') {
+          // If we're between responses, we can safely pause
+          this.logger.debug(`Applying TTS backpressure pause for call ${callSid}`);
+        }
+      } else {
+        // Hard limit - pause TTS generation but DON'T drop audio
+        // Instead, we'll wait for queue to drain before accepting more
+        this.logger.warn(
+          `⏸️ TTS queue at capacity for call ${callSid}: ${queueLength} frames - pausing TTS acceptance`
+        );
+        
+        // Wait for queue to drain below threshold before accepting this chunk
+        let retries = 0;
+        const maxRetries = 10;
+        while (retries < maxRetries) {
+          await new Promise(resolve => setTimeout(resolve, 50)); // Wait 50ms
+          const currentLength = await this.redis.llen(queueKey);
+          if (currentLength < 80) {
+            // Queue has drained enough, add the chunk
+            await this.redis.rpush(queueKey, muLawBase64);
+            this.logger.debug(`TTS queue drained to ${currentLength}, resuming for call ${callSid}`);
+            break;
+          }
+          retries++;
+        }
+        
+        if (retries >= maxRetries) {
+          // Only as absolute last resort, log but still try to add
           this.logger.error(
-            `Critical TTS queue overflow for call ${callSid} at ${queueLength} frames - possible playback stall`,
+            `❌ TTS queue backpressure timeout for call ${callSid} after ${maxRetries} retries - audio may be delayed`
           );
+          await this.redis.rpush(queueKey, muLawBase64);
         }
       }
     } catch (error) {

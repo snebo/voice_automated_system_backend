@@ -72,9 +72,10 @@ export class TtsPlayerService {
         // Pop next chunk from queue only if WebSocket is ready
         const queueKey = `call:${callSid}:tts:q`;
         
-        // Process up to 2 chunks per iteration if queue is backing up
+        // Process exactly 1 chunk per iteration to match realtime playback rate
+        // This prevents over-draining which causes audio gaps
         let chunksProcessed = 0;
-        const maxChunksPerIteration = 2;
+        const maxChunksPerIteration = 1;
         
         while (chunksProcessed < maxChunksPerIteration) {
           let chunk;

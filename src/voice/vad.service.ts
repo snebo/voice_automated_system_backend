@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter } from 'events';
+import { SpeakerRole } from '@prisma/client';
 import { calculateRMS } from './audio-utils';
+import { ColdStartService } from './cold-start.service';
 import { RealtimeClientService } from './realtime-client.service';
 import { RedisService } from './redis.service';
+import { TranscriptService } from './services/transcript.service';
 
 interface VadSession {
   callSid: string;
@@ -19,6 +22,9 @@ interface VadSession {
   bargeInStartTime?: number; // Track barge-in start for hysteresis
   cachedPlayingState: boolean; // Cache playing state to avoid Redis calls in audio loop
   lastPlayingCheckTime: number; // Track when we last checked Redis for playing state
+  // Transcript pre-allocation tracking
+  reservedTranscriptSeq?: number; // Pre-allocated sequence number for this turn
+  turnStartTime?: number; // When the current turn started (for timing)
 }
 
 interface VadConfig {
@@ -45,6 +51,8 @@ export class VadService {
   constructor(
     private readonly redis: RedisService,
     private readonly realtimeClient: RealtimeClientService,
+    private readonly transcriptService: TranscriptService,
+    private readonly coldStartService: ColdStartService,
   ) {}
 
   async startSession(
@@ -69,6 +77,9 @@ export class VadService {
       bargeInStartTime: undefined,
       cachedPlayingState: false,
       lastPlayingCheckTime: 0,
+      // Initialize transcript tracking
+      reservedTranscriptSeq: undefined,
+      turnStartTime: undefined,
     };
 
     this.sessions.set(streamSid, session);
@@ -103,6 +114,7 @@ export class VadService {
           // Speech detected
           session.state = 'speech';
           session.speechStartTime = now;
+          session.turnStartTime = now; // Record turn start for timing
           session.silenceStartTime = undefined;
           session.heardSpeechThisTurn = true; // Mark that we heard real speech
 
@@ -205,6 +217,47 @@ export class VadService {
       this.logger.debug(
         `Real speech detected (${session.audioBytesThisTurn} bytes), requesting response`,
       );
+
+      // PRE-ALLOCATE transcript sequence number for proper ordering
+      try {
+        // Get call ID from database for transcript reservation
+        const prisma = this.coldStartService.getPrismaClient();
+        if (prisma) {
+          const call = await prisma.call.findUnique({
+            where: { twilioCallSid: session.callSid },
+            select: { id: true },
+          });
+
+          if (call) {
+            // Reserve transcript sequence for this turn
+            const reservedSeq = await this.transcriptService.reserveTranscriptTurn(
+              call.id,
+              SpeakerRole.HUMAN,
+              { 
+                vadTurnStartTime: session.turnStartTime,
+                vadTurnEndTime: Date.now(),
+                audioBytes: session.audioBytesThisTurn 
+              }
+            );
+            
+            session.reservedTranscriptSeq = reservedSeq;
+            
+            // Store in Redis for RealtimeClient to retrieve
+            await this.redis.set(
+              `call:${session.callSid}:transcript:reserved`,
+              reservedSeq.toString(),
+              300, // 5 minute TTL
+            );
+            
+            this.logger.debug(
+              `Reserved transcript seq ${reservedSeq} for call ${session.callSid}`,
+            );
+          }
+        }
+      } catch (error) {
+        this.logger.error(`Failed to reserve transcript: ${error.message}`);
+        // Continue without reservation - will fallback to normal behavior
+      }
       
       // Add small delay to ensure all buffered audio is sent to OpenAI
       // At 100ms chunk size, max 1 chunk might still be buffering
@@ -225,7 +278,7 @@ export class VadService {
       // We'll still commit but not request response
     }
 
-    // Reset turn tracking
+    // Reset turn tracking (but keep reservedTranscriptSeq for later use)
     session.heardSpeechThisTurn = false;
     session.audioBytesThisTurn = 0;
   }
@@ -319,6 +372,20 @@ export class VadService {
 
     this.sessions.delete(streamSid);
     this.logger.debug(`Stopped VAD session for stream ${streamSid}`);
+  }
+
+  /**
+   * Get and consume the reserved transcript sequence for a stream
+   * This is called by RealtimeClient when ASR final arrives
+   */
+  getReservedTranscriptSeq(streamSid: string): number | undefined {
+    const session = this.sessions.get(streamSid);
+    if (session && session.reservedTranscriptSeq) {
+      const seq = session.reservedTranscriptSeq;
+      session.reservedTranscriptSeq = undefined; // Clear after use
+      return seq;
+    }
+    return undefined;
   }
 
   // Event handler registration

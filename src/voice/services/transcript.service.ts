@@ -354,6 +354,111 @@ export class TranscriptService {
   }
 
   /**
+   * Reserve a transcript turn with a sequence number (placeholder)
+   * Used to ensure proper ordering by allocating seq at turn boundaries
+   */
+  async reserveTranscriptTurn(
+    callId: string,
+    role: SpeakerRole,
+    meta?: any,
+  ): Promise<number> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Get next sequence number from Redis
+      const seq = await this.getNextSequence(callId);
+
+      // Create placeholder transcript turn
+      const turn = await prisma.transcriptTurn.create({
+        data: {
+          callId,
+          seq,
+          role,
+          text: '(pending)', // Placeholder text
+          startedAt: new Date(), // Will be updated later
+          meta: { ...meta, reserved: true, reservedAt: new Date().toISOString() },
+        },
+      });
+
+      this.logger.debug(
+        `Reserved transcript turn ${seq} for call ${callId}: ${role}`,
+      );
+
+      return seq;
+    } catch (error) {
+      this.logger.error(
+        `Failed to reserve transcript turn for call ${callId}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Update a reserved transcript turn with actual content
+   */
+  async updateReservedTranscript(
+    callId: string,
+    seq: number,
+    text: string,
+    startedAt?: Date,
+    endedAt?: Date,
+    additionalMeta?: any,
+  ): Promise<void> {
+    const prisma = this.coldStartService.getPrismaClient();
+
+    try {
+      // Find the reserved turn
+      const existingTurn = await prisma.transcriptTurn.findFirst({
+        where: { callId, seq },
+      });
+
+      if (!existingTurn) {
+        this.logger.warn(
+          `No reserved turn found for call ${callId} seq ${seq}, creating new`,
+        );
+        // Fallback: create new turn if reservation doesn't exist
+        await prisma.transcriptTurn.create({
+          data: {
+            callId,
+            seq,
+            role: SpeakerRole.HUMAN, // Default, should be passed
+            text,
+            startedAt,
+            endedAt,
+            meta: additionalMeta,
+          },
+        });
+        return;
+      }
+
+      // Update the reserved turn
+      const meta = existingTurn.meta as any || {};
+      delete meta.reserved; // Remove reservation flag
+      
+      await prisma.transcriptTurn.update({
+        where: { id: existingTurn.id },
+        data: {
+          text,
+          startedAt: startedAt || existingTurn.startedAt,
+          endedAt: endedAt || new Date(),
+          meta: { ...meta, ...additionalMeta, updatedAt: new Date().toISOString() },
+        },
+      });
+
+      this.logger.log(
+        `Updated reserved transcript ${seq} for call ${callId}: "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to update reserved transcript for call ${callId} seq ${seq}:`,
+        error,
+      );
+      throw error;
+    }
+  }
+
+  /**
    * Get next sequence number for a call using Redis INCR
    */
   private async getNextSequence(callId: string): Promise<number> {
