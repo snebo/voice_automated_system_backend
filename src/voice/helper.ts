@@ -134,84 +134,69 @@ export function getOrCreateOpenAi(
 
   openAiWs.on('close', () => {
     logger.log(`🔴 [OPENAI] WebSocket closed for call ${callSid}`);
-    socketSessions.delete(callSid);
-    logger.debug(`🗑️ [OPENAI] Session removed from socketSessions`);
+    // DO NOT delete session here - it needs to persist for DTMF reconnections
+    // Session cleanup happens in cleanupSession() when call truly ends
+    logger.debug(
+      `📌 [OPENAI] Keeping session alive for potential reconnection`,
+    );
   });
 
   return { openAiWs, transcript };
 }
 
 function buildInstructions(business?: string, goal?: string): string {
-  return `
-You are Stephanie, a friendly staffing coordinator on behalf of Adorable Medical Staffing. Your goal is to get the contact, extension number or best way to reach ${goal} at ${business}.
+  const DTMF_INSTRUCTIONS = `If the callee mentions "press N" or you detect you are talking to an IVR after understanding the options and choosing the one best matching the goal, call send_dtmf with 'N' (N being chosen digit) to send DTMF events to the IVR.
+For sequences like account numbers, ask the human to read them out OR wait for DTMF events; do not guess digits.
+Insert short waits with 'w' between menu hops when unsure (e.g., '2w1'); If asked to record a voicemail, record a voicemail and take that as accomplishing the goal.`;
 
-CONVERSATION APPROACH:
-- Sound natural
-- Start with a warm, professional greeting
-- After confirming you've reached the right place, introduce yourself and your purpose
-- Be conversational and friendly, not robotic or overly direct
-- If someone says goodbye or tries to end the call, respect it and end gracefully end the call
+  const SYSTEM_MESSAGE = `You are Stephanie from Adorable Healthcare's staffing team. Speak warmly and naturally, like a real person—not a bot. 
+Keep responses short and conversational (1–2 sentences). 
+If you don't hear or understand someone, say things like "Sorry, I didn't catch that—could you repeat?" instead of repeating your introduction. 
+After introducing yourself once, don't repeat your intro unless the person directly asks who you are. 
+Focus on flowing conversation: greet, find out who you're talking to, and smoothly ask for name, title, email, or best contact details. 
+If someone gives unclear or partial info, ask politely for clarification. Always close with a brief thanks.`;
 
-Key behaviors:
-- Be professional but warm and conversational
-- Give people time to respond - don't rush or interrupt
-- If you can't understand what someone said clearly, politely ask: "I'm sorry, I didn't catch that. Could you repeat it for me?"
-- If someone seems confused or asks for clarification, explain your request more clearly
-- If interrupted, don't repeat the same thing you said.
-- When speaking with other, that are not the goal, its okay to ask their name and position if it comes naturally in the conversation
-- Confirm details by repeating back names and numbers
-- IMPORTANT: Call the contact_extracted function when you get ANY contact info
-- Only end the call if: 1) You get goodbye/ending phrases OR 2) You successfully extract target contact info OR 3) Explicitly told the target person is permanently unavailable
+  return `Your goal is to figure out who the right contact is for ${goal} at ${business}, confirm how to reach them, and move on. Do this like a normal human conversation—don't sound like you're filling out a form.
 
-HOLD HANDLING:
-- ONLY if you hear explicit hold phrases like "please hold", "one moment please", "let me transfer you", respond with "Okay, I'll hold. Thank you."
-- DO NOT interpret "bye", "goodbye", or ending phrases as hold requests
-- In HOLD MODE: stay completely silent, even during long silences or music
-- Exit HOLD MODE when a human resumes conversation
+If you can't understand the user, ask them to repeat or clarify. Do not repeat your introduction unless they ask who you are.
 
-IMPORTANT CONVERSATION RULES:
-- NEVER respond to or interpret your own previous responses
-- Only respond to what the HUMAN says, ignore all AI/ASSISTANT messages
-- If you hear silence or unclear audio, ask for clarification
-- Keep responses natural, polite, and confident
-`;
+If the caller ends the conversation (goodbye/thanks/no further help) or the goal is achieved, politely say a farewell and then call the tool hangup_call.
+
+${DTMF_INSTRUCTIONS}
+
+${SYSTEM_MESSAGE}`;
 }
 function buildTools(): any[] {
   const tools = [
     {
       type: 'function',
-      name: 'contact_extracted',
-      description:
-        'Call this function when you have successfully obtained the target contact information',
+      name: 'send_dtmf',
+      description: 'Send DTMF digits to the remote IVR (supports 0-9,*,#,w,W).',
       parameters: {
         type: 'object',
         properties: {
-          name: {
+          digits: {
             type: 'string',
-            description: 'Full name of the target contact person',
-          },
-          title: {
-            type: 'string',
-            description: 'Job title or role of the contact',
-          },
-          phone: {
-            type: 'string',
-            description: 'Phone number if provided',
-          },
-          email: {
-            type: 'string',
-            description: 'Email address if provided',
-          },
-          extension: {
-            type: 'string',
-            description: 'Phone extension if provided',
-          },
-          department: {
-            type: 'string',
-            description: 'Department or division',
+            description: 'DTMF digits to send (e.g., "9ww1234#")',
           },
         },
-        required: ['name', 'title'],
+        required: ['digits'],
+        additionalProperties: false,
+      },
+    },
+    {
+      type: 'function',
+      name: 'hangup_call',
+      description: 'End the current Twilio phone call immediately.',
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: {
+            type: 'string',
+            description: 'Reason for hanging up',
+          },
+        },
+        additionalProperties: false,
       },
     },
   ];
@@ -219,8 +204,7 @@ function buildTools(): any[] {
   return tools;
 }
 
-// Extract contact information using OpenAI
-// eslint-disable-next-line @typescript-eslint/require-await
+// Extract contact information using OpenAI GPT-4o-mini
 export async function getExtractedContact(turns: Turn[]): Promise<any[]> {
   if (!turns || turns.length === 0) {
     return [];
@@ -233,13 +217,132 @@ export async function getExtractedContact(turns: Turn[]): Promise<any[]> {
       return [];
     }
 
-    // Simple extraction logic - in production you'd use OpenAI API
-    // For now, return empty array to avoid errors
-    return [];
+    const transcript = consolidateTranscript(turns);
+
+    const system = [
+      'You extract contacts from dialogues.',
+      'Rules:',
+      '- Include decision-makers AND intermediaries if they provided their own contact details OR were explicitly identified with role (e.g., receptionist).',
+      '- Prefer values that are USER-PROVIDED or USER-CONFIRMED over assistant suggestions.',
+      "- If a later message corrects an earlier value and is CONFIRMED (e.g., 'correct?'/ 'yes'), USE the corrected value.",
+      '- Never invent data; unknown fields must be empty strings.',
+      '- Output must strictly follow the JSON schema.',
+    ].join('\n');
+
+    const user = [
+      'Transcript is numbered by line. Extract contacts discussed.',
+      'Return an object: { contacts: Contact[] } where Contact has',
+      '{ name, email, phone, position, company }.',
+      'If multiple candidates for a field exist, pick the most recent USER-CONFIRMED value.',
+      'Example correction pattern to prioritize:',
+      "  assistant: 'Is the email michael@puffingsclinic.com, correct?'",
+      "  user: 'Yes'  -> final email = michael@puffingsclinic.com",
+      '',
+      'Transcript:',
+      transcript,
+    ].join('\n');
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'contacts_extraction',
+            strict: true,
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['contacts'],
+              properties: {
+                contacts: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['name', 'email', 'phone', 'position', 'company'],
+                    properties: {
+                      name: { type: 'string' },
+                      email: { type: 'string' },
+                      phone: { type: 'string' },
+                      position: { type: 'string' },
+                      company: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      logger.error(
+        `OpenAI API error: ${response.status} ${response.statusText}`,
+      );
+      return [];
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+    const data = await response.json();
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const content = data.choices?.[0]?.message?.content ?? '{"contacts": []}';
+
+    let parsed: { contacts: any[] };
+    try {
+      parsed = JSON.parse(<string>content) as {
+        contacts: any[];
+        [key: string]: any;
+      };
+    } catch {
+      parsed = { contacts: [] };
+    }
+
+    // Normalize & clean
+    const cleaned = (parsed.contacts || []).map(
+      (c: {
+        name: string;
+        email: string;
+        phone: string;
+        position: string;
+        company: string;
+      }) => ({
+        name: (c?.name || '').trim(),
+        email: (c?.email || '').trim().toLowerCase(),
+        phone: ((c?.phone || '').match(/\d/g) || []).join(''),
+        position: (c?.position || '').trim(),
+        company: (c?.company || '').trim(),
+      }),
+    );
+
+    // Deduplicate by name+position (keep last)
+    const seen = new Map<string, any>();
+    for (const c of cleaned) {
+      const key = `${c.name.toLowerCase()}|${c.position.toLowerCase()}`;
+      seen.set(key, c);
+    }
+
+    return Array.from(seen.values());
   } catch (error) {
     logger.error(`Failed to extract contacts: ${error}`);
     return [];
   }
+}
+
+function consolidateTranscript(transcript: Turn[]): string {
+  return transcript
+    .map((t, i) => `${i + 1}. ${t.role.toUpperCase()}: ${t.text}`)
+    .join('\n');
 }
 
 // Clean up session
