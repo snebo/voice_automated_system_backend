@@ -15,6 +15,7 @@ import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { ColdStartService } from './cold-start.service';
 import { CallStatusService } from './services/call-status.service';
 import { TranscriptService } from './services/transcript.service';
+import { GoalInput } from './types';
 
 @Controller()
 export class VoiceController {
@@ -42,31 +43,48 @@ export class VoiceController {
     body: {
       to: string;
       hospital?: string;
-      ivrGoal?: { target: string; synonyms?: string[] } | string;
+      goal?: GoalInput;
     },
   ) {
-    const { to, hospital, ivrGoal } = body;
-    this.logger.log(`Starting outbound call to ${to}`);
+    const { to, hospital, goal } = body;
+    this.logger.log(`🚀 [STEP 1] Starting outbound call to ${to}`);
+    this.logger.debug(`📋 Call parameters: hospital=${hospital}, goal=${JSON.stringify(goal)}`);
 
-    const callId = await this.voiceService.initiateCall(to, hospital, ivrGoal);
-
-    return { callId };
+    try {
+      const callId = await this.voiceService.initiateCall(to, hospital, goal);
+      this.logger.log(`✅ [STEP 1 COMPLETE] Call initiated successfully - Database ID: ${callId}`);
+      return { callId };
+    } catch (error) {
+      this.logger.error(`❌ [STEP 1 FAILED] Call initiation failed: ${error.message}`, error.stack);
+      throw error;
+    }
   }
 
   @Post('voice/answer')
   async handleVoiceAnswer(@Body() body: any, @Res() res: Response) {
     const answeredAt = new Date().toISOString();
-    this.logger.log(`Call answered at: ${answeredAt}`);
+    const callSid = body.CallSid;
+    this.logger.log(`📞 [STEP 2] Call answered at: ${answeredAt} for call ${callSid}`);
+    this.logger.debug(`📋 Twilio callback body: ${JSON.stringify(body)}`);
 
-    // Get hospital name from call record using CallSid
-    const hospital = await this.voiceService.getHospitalFromCall(body.CallSid);
+    try {
+      // Get hospital name from call record using CallSid
+      this.logger.debug(`🔍 [STEP 2A] Looking up hospital for call ${callSid}`);
+      const hospital = await this.voiceService.getHospitalFromCall(callSid);
+      this.logger.debug(`🏥 [STEP 2A] Found hospital: ${hospital || 'None'}`);
 
-    const twiml = this.voiceService.generateAnswerTwiML(hospital);
-    const twimlReturnedAt = new Date().toISOString();
-    this.logger.log(`TwiML returned [greeting played at]: ${twimlReturnedAt}`);
+      this.logger.debug(`📝 [STEP 2B] Generating TwiML for call ${callSid}`);
+      const twiml = await this.voiceService.generateAnswerTwiML(callSid, hospital);
+      const twimlReturnedAt = new Date().toISOString();
+      this.logger.log(`✅ [STEP 2 COMPLETE] TwiML returned at: ${twimlReturnedAt}`);
+      this.logger.debug(`📄 TwiML content: ${twiml}`);
 
-    res.status(200).type('text/xml'); // TwiML markup language header response type
-    res.send(twiml);
+      res.status(200).type('text/xml'); // TwiML markup language header response type
+      res.send(twiml);
+    } catch (error) {
+      this.logger.error(`❌ [STEP 2 FAILED] Voice answer handling failed: ${error.message}`, error.stack);
+      res.status(500).send('Error processing call');
+    }
   }
 
   @Post('voice/status')

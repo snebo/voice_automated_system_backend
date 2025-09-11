@@ -81,4 +81,25 @@ export class IvrLoggerService {
       take: limit,
     });
   }
+
+  async logIvrPath(callId: string, ivrPath: any): Promise<void> {
+    try {
+      this.logger.log(`IVR path for call ${callId}: ${JSON.stringify(ivrPath)}`);
+      
+      if (ivrPath.hops && ivrPath.hops.length > 0) {
+        for (const hop of ivrPath.hops) {
+          await this.logStep({
+            callSid: callId,
+            callId: callId,
+            inputType: 'dtmf',
+            inputValue: hop.dtmf_sent,
+            promptText: hop.prompt,
+            matchedRule: hop.chosen_option,
+          });
+        }
+      }
+    } catch (error) {
+      this.logger.error(`Failed to log IVR path for call ${callId}: ${error.message}`);
+    }
+  }
 }

@@ -1,487 +1,781 @@
-import { Inject, Logger } from '@nestjs/common';
+/* eslint-disable @typescript-eslint/no-unsafe-argument */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable no-empty */
+import { Inject, Logger, OnModuleDestroy } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { Server } from 'ws';
-import { base64MuLawToPCM16 } from './audio-utils';
-import {
-  TwilioMediaEvent,
-  TwilioMediaOutEvent,
-  TwilioStartEvent,
-  TwilioStopEvent,
-} from './interfaces/twilio.interfaces';
-import { RealtimeClientService } from './realtime-client.service';
-import { RedisService } from './redis.service';
-import { TtsPlayerService } from './tts-player.service';
-import { VadService } from './vad.service';
-import { VoiceService } from './voice.service';
-import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { CallStatus } from '@prisma/client';
+import * as twilio from 'twilio';
+import { WebSocket, WebSocketServer as WSServer } from 'ws';
 import { ColdStartService } from './cold-start.service';
+import {
+  getExtractedContact,
+  getOrCreateOpenAi,
+  socketSessions,
+  Turn,
+} from './helper';
 import { CallStatusService } from './services/call-status.service';
-import { ContactExtractionService } from './services/contact-extraction.service';
+import { IvrLoggerService } from './services/ivr-logger.service';
+import { TranscriptService } from './services/transcript.service';
 
-// creating a websock for twilio to stream audio to
+const SHOW_TIMING_MATH = false;
+
+const LOG_EVENT_TYPES = [
+  'error',
+  'response.content.done',
+  'rate_limits.updated',
+  'response.done',
+  'input_audio_buffer.committed',
+  'input_audio_buffer.speech_stopped',
+  'input_audio_buffer.speech_started',
+  'session.created',
+  'session.updated',
+];
+
 @WebSocketGateway({
-  path: '/voice/stream', // websocket path
-  transports: ['websocket'],
+  path: '/voice/stream',
+  cors: { origin: '*' },
 })
-export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class VoiceGateway
+  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
+{
   @WebSocketServer()
-  server: Server;
+  server: WSServer;
 
   private readonly logger = new Logger(VoiceGateway.name);
-  private clientMetadata = new Map<
-    WebSocket,
-    {
-      id: string;
-      streamSid?: string;
-      callSid?: string;
-    }
-  >();
-  private loggedFirstMedia = false;
-  private audioFrameCount = 0;
+  private readonly apiKey: string;
+  private readonly HOST: string;
+  private twilioClient: twilio.Twilio;
 
   constructor(
-    @Inject(RedisService) private readonly redis: RedisService,
-    @Inject(RealtimeClientService)
-    private readonly realtimeClient: RealtimeClientService,
-    @Inject(TtsPlayerService) private readonly ttsPlayer: TtsPlayerService,
-    @Inject(VadService) private readonly vad: VadService,
-    @Inject(VoiceService) private readonly voiceService: VoiceService,
-    @Inject(IvrOrchestratorService)
-    private readonly ivrOrchestrator: IvrOrchestratorService,
-    @Inject(ColdStartService)
-    private readonly coldStartService: ColdStartService,
-    @Inject(CallStatusService)
-    private readonly callStatusService: CallStatusService,
-    @Inject(ContactExtractionService)
-    private readonly contactExtractionService: ContactExtractionService,
-  ) {}
-
-  // when a client connects to the websocket
-  handleConnection(client: any) {
-    const id = Date.now().toString();
-    this.clientMetadata.set(client, { id });
-    this.logger.log(`Media stream connected: ${id}`);
-
-    // Handle raw WebSocket messages from Twilio
-    client.on('message', async (data: Buffer) => {
-      try {
-        const message = JSON.parse(data.toString());
-
-        // Only log non-media events to reduce noise
-        if (message.event !== 'media') {
-          this.logger.debug(`Raw message type: ${message.event}`);
-        }
-
-        switch (message.event) {
-          case 'start':
-            await this.handleStartEvent(message, client);
-            break;
-          case 'media':
-            await this.handleMediaEvent(message, client);
-            break;
-          case 'stop':
-            await this.handleStopEvent(message, client);
-            break;
-          case 'dtmf':
-            await this.handleDtmfEvent(message, client);
-            break;
-          case 'mark':
-            await this.handleMarkEvent(message, client);
-            break;
-          default:
-            this.logger.debug(`Unknown event type: ${message.event}`);
-        }
-      } catch (error) {
-        this.logger.error('Error processing WebSocket message:', error);
-      }
-    });
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(ColdStartService) private readonly coldStartService: ColdStartService,
+    @Inject(CallStatusService) private readonly callStatusService: CallStatusService,
+    @Inject(TranscriptService) private readonly transcriptService: TranscriptService,
+    @Inject(IvrLoggerService) private readonly ivrLoggerService: IvrLoggerService,
+  ) {
+    const key = this.config.get<string>('OPENAI_API_KEY');
+    const host = this.config.get<string>('HOST');
+    const twilioSid = this.config.get<string>('TWILIO_ACCOUNT_SID');
+    const twilioToken = this.config.get<string>('TWILIO_AUTH_TOKEN');
+    
+    if (!key || !host) {
+      throw new Error('OPENAI_API_KEY / HOST environment variable missing');
+    }
+    if (!twilioSid || !twilioToken) {
+      throw new Error('TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN environment variable missing');
+    }
+    
+    this.apiKey = key;
+    this.HOST = host;
+    
+    this.twilioClient = twilio(twilioSid, twilioToken);
   }
 
-  async handleDisconnect(client: WebSocket) {
-    const meta = this.clientMetadata.get(client); // get client metadata
-    this.logger.debug(`Client disconnected: ${meta?.id}`);
+  // ---- lifecycle -----------------------------------------------------------
 
-    // Cleanup on disconnect
-    if (meta?.callSid && meta?.streamSid) {
-      await this.cleanupCall(meta.callSid, meta.streamSid);
-    }
-
-    this.clientMetadata.delete(client); // remove client from metadata
-  }
-
-  async handleDtmfEvent(data: any, client: WebSocket) {
-    const meta = this.clientMetadata.get(client);
-
-    if (!meta?.callSid) {
-      this.logger.warn('Received DTMF event without call context');
-      return;
-    }
-
-    const digit = data.dtmf?.digit;
-    if (!digit) {
-      this.logger.warn('DTMF event missing digit');
-      return;
-    }
-
-    this.logger.log(`DTMF received: ${digit} for call ${meta.callSid}`);
-
-    // Get call ID from database
-    const prisma = this.coldStartService.getPrismaClient();
-    const call = await prisma.call.findUnique({
-      where: { twilioCallSid: meta.callSid },
-      select: { id: true },
-    });
-
-    if (call) {
-      await this.ivrOrchestrator.handleDtmfInbound(
-        meta.callSid,
-        call.id,
-        digit,
-      );
-    }
-  }
-
-  async handleMarkEvent(data: any, client: WebSocket) {
-    const meta = this.clientMetadata.get(client);
-
-    if (!meta?.callSid) {
-      return;
-    }
-
-    const markName = data.mark?.name;
-    if (markName) {
-      this.logger.debug(`Mark received: ${markName} for call ${meta.callSid}`);
-    }
-  }
-
-  // Remove @SubscribeMessage decorator - we're handling raw messages
-  async handleMediaEvent(data: any, client: WebSocket) {
-    const meta = this.clientMetadata.get(client);
-
-    if (!meta?.callSid || !meta?.streamSid) {
-      // Log first media event structure for debugging
-      if (!this.loggedFirstMedia) {
-        this.logger.warn('Received media event without call/stream context');
-        this.logger.log(`First media event structure: ${JSON.stringify(data)}`);
-        this.loggedFirstMedia = true;
-      }
-      return;
-    }
-
+  onModuleDestroy() {
     try {
-      // Extract the payload - Twilio sends it in media.payload
-      const payload = data.media?.payload || data.payload;
-      if (!payload) {
-        this.logger.warn('No audio payload in media event');
-        return;
-      }
-
-      // Validate payload is valid base64
-      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
-        this.logger.warn(`Invalid base64 payload for stream ${meta.streamSid}`);
-        return;
-      }
-
-      // Send raw μ-law directly to OpenAI (g711_ulaw format)
-      const muLawBuffer = Buffer.from(payload, 'base64');
-
-      // Validate buffer size (Twilio sends 20ms chunks = 160 bytes at 8kHz)
-      if (muLawBuffer.length !== 160) {
-        this.logger.debug(
-          `Unexpected buffer size: ${muLawBuffer.length} bytes (expected 160) for stream ${meta.streamSid}`,
-        );
-      }
-
-      // Push raw μ-law audio to OpenAI Realtime Client
-      await this.realtimeClient.appendAudio(meta.streamSid, muLawBuffer);
-
-      // For VAD, we still need PCM16 for energy calculation
-      const pcm16_8k = base64MuLawToPCM16(payload);
-      await this.vad.processAudio(meta.streamSid, pcm16_8k);
-
-      // Increment frame counter for debugging (less frequent logging)
-      this.audioFrameCount++;
-      if (this.audioFrameCount % 250 === 0) {
-        // Log every 250 frames instead of 50
-        this.logger.debug(
-          `Processed ${this.audioFrameCount} audio frames for stream ${meta.streamSid}`,
-        );
-      }
-    } catch (error) {
-      this.logger.error('Error processing media event:', error);
-      this.logger.error(`Error details: ${error.stack}`);
-    }
-  }
-
-  // Remove @SubscribeMessage decorator - we're handling raw messages
-  async handleStartEvent(data: any, client: WebSocket) {
-    const meta = this.clientMetadata.get(client);
-
-    // Log the actual data structure from Twilio
-    this.logger.log(`Start event received:`);
-    this.logger.log(JSON.stringify(data, null, 2));
-
-    // Twilio sends the start event with this structure
-    const streamSid = data.streamSid;
-    const start = data.start;
-    const callSid = start?.callSid;
-
-    if (!streamSid || !callSid) {
-      this.logger.error(
-        `Missing required fields - streamSid: ${streamSid}, callSid: ${callSid}`,
-      );
-      return;
-    }
-
-    this.logger.log(
-      `Stream started - CallSid: ${callSid}, StreamSid: ${streamSid}`,
-    );
-    this.logger.debug(`Stream metadata: ${JSON.stringify(data)}`);
-
-    // Update client metadata with IDs
-    if (meta) {
-      meta.streamSid = streamSid;
-      meta.callSid = callSid;
-    }
-
-    try {
-      // Store stream mapping in Redis
-      await this.redis.set(`call:${callSid}:streamSid`, streamSid, 7200);
-      await this.redis.set(
-        `call:${callSid}:state`,
-        JSON.stringify({
-          status: 'active',
-          startedAt: new Date().toISOString(),
-        }),
-        7200,
-      );
-
-      // Initialize flags
-      await this.redis.set(
-        `call:${callSid}:flags`,
-        JSON.stringify({
-          playing: false,
-          bargeIn: false,
-        }),
-        7200,
-      );
-
-      // Get hospital name from call record
-      const hospital = await this.voiceService.getHospitalFromCall(callSid);
-
-      // Get IVR goal if set
-      const goalJson = await this.redis.get(`call:${callSid}:ivr:goal`);
-      const goal = goalJson ? JSON.parse(goalJson) : undefined;
-
-      // Check if this is a stream restart (for IVR)
-      const expectingRestart = await this.redis.get(
-        `call:${callSid}:ivr:expectingRestart`,
-      );
-      const previousStreamSid = await this.redis.get(
-        `call:${callSid}:previousStreamSid`,
-      );
-
-      if (expectingRestart === '1') {
-        // Get call ID from database
-        const prisma = this.coldStartService.getPrismaClient();
-        const call = await prisma.call.findUnique({
-          where: { twilioCallSid: callSid },
-          select: { id: true },
-        });
-
-        if (call) {
-          await this.ivrOrchestrator.handleStreamRestart(
-            callSid,
-            call.id,
-            streamSid,
-          );
-        }
-
-        // Clean up any orphaned TTS loops for this call before starting new one
-        this.ttsPlayer.stopLoopsForCall(callSid);
-
-        // Switch the existing OpenAI session to the new stream
-        if (previousStreamSid) {
-          await this.realtimeClient.switchStream(
-            callSid,
-            previousStreamSid,
-            streamSid,
-          );
-        }
-      } else {
-        // Start new OpenAI Realtime session with hospital context and goal (first connection)
-        await this.realtimeClient.start(callSid, streamSid, hospital, goal);
-
-        // Update call status to IN_PROGRESS when stream starts
-        const prisma = this.coldStartService.getPrismaClient();
-        const call = await prisma.call.findUnique({
-          where: { twilioCallSid: callSid },
-          select: { id: true },
-        });
-
-        if (call) {
-          await this.callStatusService.markInProgress(
-            call.id,
-            'WebSocket stream started',
-          );
-        }
-      }
-
-      // Store current stream as previous for next restart
-      await this.redis.set(
-        `call:${callSid}:previousStreamSid`,
-        streamSid,
-        7200,
-      );
-
-      // Start VAD session
-      await this.vad.startSession(callSid, streamSid);
-
-      // Spawn TTS player loop (new WebSocket connection requires new loop)
-      this.ttsPlayer.playLoop(callSid, streamSid, client).catch((err) => {
-        this.logger.error(`TTS Player loop error: ${err.message}`);
+      // close all connected clients gracefully
+      this.server?.clients?.forEach((client) => {
+        try {
+          client.close();
+        } catch {}
       });
-
-      this.logger.log(`Initialized call ${callSid} with stream ${streamSid}`);
-    } catch (error) {
-      this.logger.error('Error handling start event:', error);
-    }
+    } catch {}
   }
 
-  // Remove @SubscribeMessage decorator - we're handling raw messages
-  async handleStopEvent(data: any, client: WebSocket) {
-    const meta = this.clientMetadata.get(client);
-    this.logger.log(`Stream stopped for client ${meta?.id}`);
+  handleConnection(client: WebSocket) {
+    this.logger.log('🔌 [STEP 3] WebSocket client connected to /voice/stream');
 
-    // Check if this is an expected stop for IVR
-    if (meta?.callSid) {
-      const expectingRestart = await this.redis.get(
-        `call:${meta.callSid}:ivr:expectingRestart`,
-      );
-      if (expectingRestart === '1') {
-        this.logger.log(
-          `Expected stream stop for IVR digits send on call ${meta.callSid}`,
-        );
-        // Don't cleanup OpenAI session, just stop VAD and TTS for this stream
-        if (meta.streamSid) {
-          this.vad.stopSession(meta.streamSid);
-          this.ttsPlayer.stopLoop(meta.streamSid);
-        }
+    // ---------- per-connection state ----------
+    let streamSid = '';
+    let latestMediaTimeStamp = 0;
+    let lastAssistantItem: string | null = null;
+    let responseStartTimestampTwilio: number | null = null;
+    let markQueue: any[] = [];
+    let lastFrameWallClock = Date.now();
+    let goal = '';
+    let business = '';
+    let callSid = '';
+    
+    // Cache call record to avoid repeated database queries
+    let cachedCall: { id: string; businessName: string | null } | null = null;
+
+    // openai functions (where the hangup function is called)
+    const pendingToolArgs = new Map<string, string>(); // call_id -> JSON (streamed)
+    const pendingToolNames = new Map<string, string>(); // call_id -> tool name
+
+    // mark to play hangup after the last audio frame
+    let pendingHangup: { reason?: string } | null = null;
+    const pendingControl: string[] = []; // queue loading openai until socket is open
+    let goodbyeMarkName: string | null = null;
+
+    // queue audio frames while upstream is CONNECTING
+    const pendingAudio: string[] = [];
+
+    let openAiWs: WebSocket | null = null;
+    let transcript: Turn[];
+
+    // send helpers
+    const sendOpenAI = (msg: object) => {
+      const s = JSON.stringify(msg);
+      if (!openAiWs || openAiWs.readyState !== WebSocket.OPEN) {
+        pendingControl.push(s); // queue until OPEN
         return;
       }
-    }
+      openAiWs.send(s);
+    };
 
-    if (meta?.callSid && meta?.streamSid) {
-      await this.cleanupCall(meta.callSid, meta.streamSid);
-    }
-  }
+    const flushAllOpenAI = () => {
+      flushPendingAudio();
+      if (!openAiWs || openAiWs.readyState !== WebSocket.OPEN) return;
+      while (pendingControl.length) openAiWs.send(pendingControl.shift()!);
+    };
 
-  private async cleanupCall(callSid: string, streamSid: string) {
-    try {
-      // Get call information to determine completion status
-      const prisma = this.coldStartService.getPrismaClient();
-      const call = await prisma.call.findUnique({
-        where: { twilioCallSid: callSid },
-        select: {
-          id: true,
-          status: true,
-          goal: true,
-          createdAt: true,
-        },
-      });
+    const flushPendingAudio = () => {
+      if (!openAiWs || openAiWs.readyState !== WebSocket.OPEN) return;
+      while (pendingAudio.length) {
+        const payload = pendingAudio.shift()!;
+        openAiWs.send(
+          JSON.stringify({ type: 'input_audio_buffer.append', audio: payload }),
+        );
+      }
+    };
 
-      // Close OpenAI Realtime session (only on final disconnect)
-      await this.realtimeClient.close(streamSid);
+    const handleSpeechStartedEvent = () => {
+      if (markQueue.length > 0 && responseStartTimestampTwilio !== null) {
+        const elapsedTime = latestMediaTimeStamp - responseStartTimestampTwilio;
 
-      // Stop VAD session
-      this.vad.stopSession(streamSid);
+        if (SHOW_TIMING_MATH) this.logger.log(`elapsed time: ${elapsedTime}`);
 
-      // Stop TTS player
-      this.ttsPlayer.stopLoop(streamSid);
-
-      // Clean up IVR
-      await this.ivrOrchestrator.cleanup(callSid);
-
-      // Determine if call completed successfully or failed
-      if (call && call.status !== 'COMPLETED' && call.status !== 'FAILED') {
-        const callDurationMs = Date.now() - call.createdAt.getTime();
-        const callDurationSeconds = callDurationMs / 1000;
-
-        // Check for technical failures (very short calls)
-        if (callDurationSeconds < 10) {
-          await this.callStatusService.markFailed(
-            call.id,
-            `Call too short (${Math.round(callDurationSeconds)}s) - likely connection issue`,
-          );
-        } else {
-          // For calls long enough to potentially succeed, check real-time goal achievement
-          try {
-            // Check if goal was achieved in real-time during the call
-            const goalAchievedData = await this.redis.get(`call:${callSid}:goal_achieved`);
-            const hasAchievedGoal = goalAchievedData ? JSON.parse(goalAchievedData).achieved : false;
-            
-            if (hasAchievedGoal && goalAchievedData) {
-              const goalData = JSON.parse(goalAchievedData);
-              const contact = goalData.contact;
-              
-              await this.callStatusService.markCompleted(
-                call.id,
-                `Goal achieved - extracted contact: ${contact.name} (${contact.title})`,
-              );
-              
-              this.logger.log(
-                `Call ${callSid} completed successfully with target contact: ${contact.name} (${contact.title})`,
-              );
-
-              // Still run contact extraction for record keeping, but don't use it for success determination
-              await this.contactExtractionService.processCallForContacts(call.id);
-            } else {
-              await this.callStatusService.markFailed(
-                call.id,
-                `Goal not achieved - target contact not extracted after ${Math.round(callDurationSeconds)}s`,
-              );
-              
-              this.logger.log(
-                `Call ${callSid} failed to achieve goal - target contact not extracted despite ${Math.round(callDurationSeconds)}s duration`,
-              );
-            }
-          } catch (extractionError) {
-            this.logger.error(
-              `Contact extraction failed for call ${call.id}:`,
-              extractionError,
-            );
-            
-            // If extraction fails, mark as failed
-            await this.callStatusService.markFailed(
-              call.id,
-              `Contact extraction failed - ${extractionError.message}`,
+        if (lastAssistantItem) {
+          const truncateEvent = {
+            type: 'conversation.item.truncate',
+            item_id: lastAssistantItem,
+            content_index: 0,
+            audio_end_ms: elapsedTime,
+          };
+          if (SHOW_TIMING_MATH) {
+            this.logger.log(
+              `sending truncated event: ${JSON.stringify(truncateEvent)}`,
             );
           }
+          sendOpenAI(truncateEvent);
         }
+
+        // clear speech buffer for ai interrupt
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify({ event: 'clear', streamSid }));
+        }
+
+        markQueue = [];
+        lastAssistantItem = null;
+        responseStartTimestampTwilio = null;
       }
+    };
 
-      // Clean up Redis keys
-      const keysToDelete = [
-        `call:${callSid}:streamSid`,
-        `call:${callSid}:state`,
-        `call:${callSid}:stt:last_partial`,
-        `call:${callSid}:tts:q`,
-        `call:${callSid}:flags`,
-      ];
+    // Attach OpenAI handlers once per OpenAI socket (across Twilio reconnects)
+    const attachOpenAiHandlersIfNeeded = (ws: WebSocket, callSid: string) => {
+      const anyWs = ws as any;
+      if (anyWs._rtHandlersAttached) return;
+      anyWs._rtHandlersAttached = true;
 
-      for (const key of keysToDelete) {
-        await this.redis.del(key);
+      ws.on('open', () => {
+        this.logger.log('OpenAI connection established');
+        this.logger.debug(`Business: ${business}, goal: ${goal}`);
+        flushPendingAudio();
+        flushAllOpenAI(); // flush any pending control messages
+      });
+
+      ws.on('message', async (raw: string) => {
+        try {
+          const response: any = JSON.parse(raw);
+
+          if (LOG_EVENT_TYPES.includes(response.type)) {
+            this.logger.log(`OpenAI event: ${response.type}`, response);
+
+            // add the transcript the crude way
+            const out0 = response?.response?.output?.[0];
+            const t = out0?.content?.[0]?.transcript;
+
+            if (typeof t === 'string' && t.length) {
+              transcript.push({ role: out0?.role ?? 'assistant', text: t });
+
+              // Save AI transcript to database using cached call
+              try {
+                if (cachedCall) {
+                  await this.transcriptService.addAssistantTranscript(
+                    cachedCall.id,
+                    t,
+                    { responseId: response.response?.id },
+                  );
+                }
+              } catch (error) {
+                this.logger.error(`Failed to save AI transcript: ${error}`);
+              }
+            }
+          }
+
+          // save the user audio transcript
+          if (
+            response?.type ===
+              'conversation.item.input_audio_transcription.completed' &&
+            typeof response.transcript === 'string'
+          ) {
+            transcript.push({ role: 'user', text: response.transcript });
+
+            // Save user transcript to database using cached call
+            try {
+              if (cachedCall) {
+                await this.transcriptService.addHumanTranscript(
+                  cachedCall.id,
+                  response.transcript,
+                  new Date(),
+                  new Date(),
+                );
+              }
+            } catch (error) {
+              this.logger.error(`Failed to save user transcript: ${error}`);
+            }
+          }
+
+          if (response.type === 'response.output_audio.delta' && response.delta) {
+            // Look up the *current* session for this callSid
+            const session = socketSessions.get(callSid);
+            const currentClient = session?.client;
+            const currentStreamSid = session?.streamSid;
+
+            // forward audio back to client (use latest client)
+            if (currentClient && currentClient.readyState === WebSocket.OPEN) {
+              const audioDelta = {
+                event: 'media',
+                streamSid: currentStreamSid || '',
+                media: { payload: response.delta },
+              };
+              currentClient.send(JSON.stringify(audioDelta));
+            } else {
+              // Optionally log: no active client
+              this.logger.debug(
+                `No active Twilio client for callSid ${callSid}`,
+              );
+            }
+
+            // first delta from a new response
+            if (!responseStartTimestampTwilio) {
+              responseStartTimestampTwilio = latestMediaTimeStamp;
+              if (SHOW_TIMING_MATH) {
+                this.logger.log(
+                  `Setting start time: ${responseStartTimestampTwilio}ms`,
+                );
+              }
+            }
+
+            if (response.item_id) {
+              lastAssistantItem = response.item_id;
+            }
+
+            // send a mark to the media stream using the latest streamSid and client
+            if (
+              currentClient &&
+              currentClient.readyState === WebSocket.OPEN &&
+              currentStreamSid
+            ) {
+              const markEvent = {
+                event: 'mark',
+                streamSid: currentStreamSid,
+                mark: { name: 'responsePart' },
+              };
+              currentClient.send(JSON.stringify(markEvent));
+              markQueue.push('responsePart');
+            }
+          }
+
+          if (response.type === 'input_audio_buffer.speech_started') {
+            handleSpeechStartedEvent();
+          }
+          if (response.type === 'input_audio_buffer.speech_stopped') {
+            this.logger.debug('speech_stopped received');
+          }
+
+          // --- catch function call item to remember the tool name ---
+          if (response.type === 'response.output_item.added') {
+            const item = response.item;
+            if (item?.type === 'function_call' && item?.call_id) {
+              pendingToolNames.set(item.call_id, item.name || '');
+            }
+          }
+          // --- args stream in as JSON string chunks ---
+          if (response.type === 'response.function_call_arguments.delta') {
+            const prev = pendingToolArgs.get(response.call_id) || '';
+            pendingToolArgs.set(
+              response.call_id,
+              prev + (response.delta ?? ''),
+            );
+          }
+
+          // --- args are complete: execute tool, return output, continue ---
+          if (response.type === 'response.function_call_arguments.done') {
+            const callId = response.call_id;
+            const name = pendingToolNames.get(callId) || 'hangup_call';
+            const argsJson = pendingToolArgs.get(callId) || '';
+
+            pendingToolArgs.delete(callId);
+            pendingToolNames.delete(callId);
+
+            let args: any = {};
+            try {
+              args = argsJson ? JSON.parse(argsJson) : {};
+            } catch {}
+
+            void (async () => {
+              let output: any = { ok: true };
+
+              try {
+                if (name === 'hangup_call') {
+                  if (!callSid) throw new Error('No CallSid available');
+                  // Defer the actual hangup until Twilio has drained the audio:
+                  pendingHangup = { reason: args?.reason };
+                  this.logger.log(
+                    `hangup_call requested. reason=${args?.reason ?? ''}`,
+                  );
+                } else if (name === 'send_dtmf') {
+                  if (!callSid) throw new Error('No CallSid available');
+
+                  // save the ivr
+                  const digits = args.digits;
+                  const session = socketSessions.get(callSid);
+                  if (session?.ivrPath) {
+                    session.ivrPath.hops.push({
+                      line_start: session.transcript.length + 1, // where in transcript we heard the menu
+                      line_end: session.transcript.length + 1,
+                      prompt: '', // you can later fill this from transcript
+                      heard_options: [], // same, can fill later if you parse menu text
+                      chosen_option: '', // map digit -> label if possible
+                      dtmf_sent: digits,
+                      outcome: 'menu',
+                    });
+                    session.ivrPath.full_dtmf_sequence += digits;
+                  }
+                  // Reconnect back to THIS same streaming endpoint with the same custom params
+                  const reconnectTwiML = `<Response>
+  <Play digits="${args.digits}"/>
+  <Connect>
+    <Stream url="wss://${this.HOST}/voice/stream">
+      <Parameter name="business" value="${business}"/>
+      <Parameter name="goal" value="${goal}"/>
+    </Stream>
+  </Connect>
+</Response>`;
+
+                  await this.twilioClient
+                    .calls(callSid)
+                    .update({ twiml: reconnectTwiML });
+                  this.logger.log(
+                    `Sent DTMF: ${digits} and reconnected stream`,
+                  );
+                } else {
+                  output = { ok: false, error: `Unknown tool: ${name}` };
+                }
+              } catch (e: any) {
+                output = { ok: false, error: e?.message ?? 'tool failed' };
+              }
+
+              // Send the tool result back to the model
+              sendOpenAI({
+                type: 'conversation.item.create',
+                item: {
+                  type: 'function_call_output',
+                  call_id: callId,
+                  output: JSON.stringify(output),
+                },
+              });
+            })();
+          }
+
+          if (response.type === 'response.output_audio.done') {
+            // Model finished *generating* audio. Now wait for Twilio to *finish playing* it.
+            if (pendingHangup && streamSid && !goodbyeMarkName) {
+              goodbyeMarkName = `goodbye_${Date.now()}`;
+              if (client.readyState === WebSocket.OPEN) {
+                const markEvent = {
+                  event: 'mark',
+                  streamSid,
+                  mark: { name: goodbyeMarkName },
+                };
+                client.send(JSON.stringify(markEvent));
+                this.logger.log(`Sent goodbye mark: ${goodbyeMarkName}`);
+              }
+            }
+          }
+        } catch (err) {
+          this.logger.error(
+            'Error parsing OpenAI message',
+            err,
+            'Raw message:',
+            raw,
+          );
+        }
+      });
+    };
+
+    // ---------- client events (Twilio/browser -> server) ----------
+    client.on('message', async (raw: any) => {
+      let data: any;
+      try {
+        const text =
+          typeof raw === 'string'
+            ? raw
+            : Buffer.isBuffer(raw)
+              ? raw.toString('utf8')
+              : Buffer.from(raw as ArrayBuffer).toString('utf8');
+
+        data = JSON.parse(text);
+      } catch (e) {
+        this.logger.error('Bad JSON from client', e);
+        return;
       }
+      try {
+        if (!data || typeof data !== 'object') {
+          this.logger.warn('Ignoring non-object message');
+          return;
+        }
 
-      this.logger.debug(`Cleaned up call ${callSid}`);
-    } catch (error) {
-      this.logger.error('Error during cleanup:', error);
-    }
+        switch (data.event) {
+          case 'start': {
+            streamSid = data.start.streamSid;
+            this.logger.log(`🚀 [STEP 3.1] Incoming stream started: ${streamSid}`);
+            
+            callSid = data.start?.callSid || '';
+            business = data.start?.customParameters?.business || '';
+            goal = data.start?.customParameters?.goal || '';
+            this.logger.log(
+              `📋 [STEP 3.1] Stream params - CallSid: ${callSid}, Business: ${business}, Goal: ${goal}`,
+            );
+
+            // Update call status to IN_PROGRESS and cache call record
+            this.logger.debug(`💾 [STEP 3.2] Caching call record and updating status`);
+            try {
+              const prisma = this.coldStartService.getPrismaClient();
+              cachedCall = await prisma.call.findUnique({
+                where: { twilioCallSid: callSid },
+                select: { id: true, businessName: true },
+              });
+              
+              if (cachedCall) {
+                this.logger.debug(`✅ [STEP 3.2] Call record cached: ${cachedCall.id}`);
+                await this.callStatusService.updateStatus(
+                  cachedCall.id,
+                  CallStatus.IN_PROGRESS,
+                  'WebSocket stream connected',
+                );
+                this.logger.debug(`✅ [STEP 3.2] Call status updated to IN_PROGRESS`);
+              } else {
+                this.logger.warn(`⚠️ [STEP 3.2] No call record found for callSid: ${callSid}`);
+              }
+            } catch (error) {
+              this.logger.error(`❌ [STEP 3.2] Failed to update call status: ${error}`);
+            }
+
+            this.logger.debug(`🤖 [STEP 3.3] Initializing OpenAI session`);
+            const s = getOrCreateOpenAi(callSid, business, goal);
+            openAiWs = s.openAiWs;
+            transcript = s.transcript;
+            this.logger.debug(`✅ [STEP 3.3] OpenAI session ready, transcript length: ${transcript.length}`);
+
+            this.logger.debug(`🔗 [STEP 3.4] Registering session clients`);
+            const session = socketSessions.get(callSid);
+            if (session) {
+              session.client = client;
+              session.streamSid = streamSid;
+              this.logger.debug(`✅ [STEP 3.4] Session registered - CallSid: ${callSid}, StreamSid: ${streamSid}`);
+            } else {
+              this.logger.warn(`⚠️ [STEP 3.4] No session found in socketSessions for callSid: ${callSid}`);
+            }
+
+            this.logger.debug(`🎧 [STEP 3.5] Attaching OpenAI event handlers`);
+            attachOpenAiHandlersIfNeeded(openAiWs, callSid);
+
+            // Optional: send initial greeting ONCE per call (first time transcript is empty)
+            if (transcript.length === 0) {
+              this.logger.log(`👋 [STEP 3.6] Sending initial greeting (first connection)`);
+              sendOpenAI({
+                type: 'conversation.item.create',
+                item: {
+                  type: 'message',
+                  role: 'user',
+                  content: [
+                    {
+                      type: 'input_text',
+                      text: `Greet the user with "Hi! This is Sarah with Adorable Healthcare's Medical Staffing team. Am I speaking with ${business}?"`,
+                    },
+                  ],
+                },
+              });
+              sendOpenAI({ type: 'response.create' });
+              this.logger.debug(`✅ [STEP 3.6] Initial greeting sent to OpenAI`);
+            } else {
+              this.logger.debug(`🔄 [STEP 3.6] Skipping greeting - existing transcript (${transcript.length} entries)`);
+            }
+            
+            this.logger.log(`🎉 [STEP 3 SUCCESS] WebSocket stream fully initialized`);
+            break;
+          }
+
+          case 'media': {
+            latestMediaTimeStamp = data.media.timestamp;
+            lastFrameWallClock = Date.now();
+
+            if (SHOW_TIMING_MATH)
+              this.logger.debug(
+                `🎵 [AUDIO] Received media timestamp: ${latestMediaTimeStamp}ms`,
+              );
+
+            if (openAiWs && openAiWs.readyState === WebSocket.OPEN) {
+              openAiWs.send(
+                JSON.stringify({
+                  type: 'input_audio_buffer.append',
+                  audio: data.media.payload,
+                }),
+              );
+            } else {
+              // queue until socket is open
+              pendingAudio.push(data.media.payload);
+              this.logger.debug(`📦 [AUDIO] Queued audio frame (OpenAI not ready), queue size: ${pendingAudio.length}`);
+            }
+            break;
+          }
+
+          // mark is more or less like a handshake for events
+          case 'mark': {
+            if (markQueue.length > 0) markQueue.shift();
+            // play the audio after the last frame has been confirmed
+            const returned = data?.mark?.name;
+
+            if (
+              pendingHangup &&
+              goodbyeMarkName &&
+              returned === goodbyeMarkName
+            ) {
+              this.logger.log(
+                `Goodbye audio drained (mark=${returned}). Hanging up.`,
+              );
+
+              goodbyeMarkName = null; // prevent double-fire
+
+              void (async () => {
+                try {
+                  if (!callSid) throw new Error('No CallSid available');
+                  await this.twilioClient
+                    .calls(callSid)
+                    .update({ status: 'completed' });
+                  this.logger.log('Call completed via Twilio');
+
+                  // Update call status to COMPLETED
+                  const prisma = this.coldStartService.getPrismaClient();
+                  const call = await prisma.call.findUnique({
+                    where: { twilioCallSid: callSid },
+                  });
+                  if (call) {
+                    await this.callStatusService.updateStatus(
+                      call.id,
+                      CallStatus.COMPLETED,
+                      'Call ended by AI',
+                    );
+                  }
+                } catch (e) {
+                  this.logger.error('Failed to hang up call', e);
+                } finally {
+                  pendingHangup = null;
+                }
+              })();
+            }
+            break;
+          }
+
+          case 'dtmf': {
+            const digit = data?.dtmf?.digit; // "0-9", "*", "#"
+            const duration = data?.dtmf?.duration; // ms (optional)
+            this.logger.log(`DTMF from user: ${digit} (${duration || '?'} ms)`);
+
+            // Tell the model about it as a user event
+            if (openAiWs && openAiWs.readyState === WebSocket.OPEN) {
+              sendOpenAI({
+                type: 'conversation.item.create',
+                item: {
+                  type: 'message',
+                  role: 'user',
+                  content: [
+                    { type: 'input_text', text: `DTMF received: ${digit}` },
+                  ],
+                },
+              });
+            }
+            break;
+          }
+
+          default: {
+            this.logger.log(`Received non-media event: ${data.event}`);
+            break;
+          }
+        }
+      } catch (err) {
+        this.logger.error('Error parsing client message', err);
+      }
+    });
+
+    // since twilio simply stops sending frames on silence, we create silent frames to send to openai
+    const SILENCE_FRAME = Buffer.alloc(160, 0).toString('base64'); // Zero-filled frames for OpenAI
+    const GAP_THRESHOLD = 300; // how long to wait before injecting frames (ms)
+    const FRAME_INTERVAL = 40; // how often to inject after gap
+
+    let injectingSilence = false;
+
+    const silenceInterval = setInterval(() => {
+      const gap = Date.now() - lastFrameWallClock;
+      if (gap > GAP_THRESHOLD) {
+        if (openAiWs && openAiWs.readyState === WebSocket.OPEN) {
+          openAiWs.send(
+            JSON.stringify({
+              type: 'input_audio_buffer.append',
+              audio: SILENCE_FRAME,
+            }),
+          );
+          if (!injectingSilence) {
+            this.logger.debug('Started silence injection');
+            injectingSilence = true;
+          }
+        }
+      } else {
+        if (injectingSilence) {
+          this.logger.debug('Stopped silence injection');
+        }
+        injectingSilence = false;
+      }
+    }, FRAME_INTERVAL);
+
+    client.on('close', () => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      (async () => {
+        this.logger.log(`🔌❌ [STEP 4] WebSocket client disconnected`);
+        
+        try {
+          this.logger.debug(`⏰ [STEP 4.1] Cleaning up silence injection interval`);
+          clearInterval(silenceInterval);
+          
+          if (callSid) {
+            this.logger.debug(`🧹 [STEP 4.2] Cleaning up session for callSid: ${callSid}`);
+            const s = socketSessions.get(callSid);
+            if (s) {
+              // Only clear the session if the session currently points at *this* client.
+              // This avoids a race where a later/newer connection replaced session.client
+              // and this old connection's close would otherwise wipe out the new client.
+              if (s.client === client) {
+                s.client = undefined;
+                s.streamSid = undefined;
+                this.logger.debug(`✅ [STEP 4.2] Cleared session client for callSid ${callSid} (old client closed)`);
+              } else {
+                this.logger.debug(`⚠️ [STEP 4.2] Not clearing session client for callSid ${callSid} — points to a different client`);
+              }
+            }
+          }
+        } catch (e) {
+          this.logger.error(`❌ [STEP 4.2] Error cleaning up socketSessions: ${e}`);
+        }
+
+        this.logger.log(`📋 [STEP 4.3] Final transcript (${transcript?.length || 0} entries):`);
+        if (transcript?.length > 0) {
+          transcript.forEach((turn, i) => {
+            this.logger.debug(`  ${i + 1}. [${turn.role}] ${turn.text.substring(0, 100)}${turn.text.length > 100 ? '...' : ''}`);
+          });
+        }
+
+        try {
+          this.logger.debug(`📊 [STEP 4.4] Updating call status to COMPLETED`);
+          if (cachedCall) {
+            await this.callStatusService.updateStatus(
+              cachedCall.id,
+              CallStatus.COMPLETED,
+              'WebSocket stream closed',
+            );
+            this.logger.debug(`✅ [STEP 4.4] Call status updated to COMPLETED`);
+          } else {
+            this.logger.warn(`⚠️ [STEP 4.4] No cached call to update status for`);
+          }
+        } catch (error) {
+          this.logger.error(`❌ [STEP 4.4] Failed to update call status: ${error}`);
+        }
+
+        try {
+          this.logger.debug(`👥 [STEP 4.5] Extracting contacts from transcript`);
+          const AGENT_NAME = 'Sarah';
+          const AGENT_COMPANY = 'Adorable Healthcare';
+
+          // filter and use USER speech for extraction; drop IVR echoes / DTMF notes
+          const humanTurns = transcript.filter(
+            (t) => t.role === 'user' && !/^DTMF received:/i.test(t.text),
+          );
+          this.logger.debug(`👥 [STEP 4.5] Filtered ${humanTurns.length} human turns from ${transcript.length} total`);
+
+          let contacts = await getExtractedContact(humanTurns);
+          this.logger.debug(`👥 [STEP 4.5] Extracted ${contacts.length} raw contacts`);
+
+          // extra security filter to remove agent from contacts
+          contacts = contacts.filter((c) => {
+            const n = (c.name || '').toLowerCase();
+            const comp = (c.company || '').toLowerCase();
+            return (
+              !n.includes(AGENT_NAME.toLowerCase()) &&
+              !comp.includes(AGENT_COMPANY.toLowerCase())
+            );
+          });
+
+          this.logger.log(`👥 [STEP 4.5] Final contacts (${contacts.length}):`, contacts);
+          
+          // Save contacts to database using cached call
+          if (contacts.length > 0 && cachedCall) {
+            this.logger.debug(`💾 [STEP 4.5] Saving ${contacts.length} contacts to database`);
+            const prisma = this.coldStartService.getPrismaClient();
+            await prisma.call.update({
+              where: { id: cachedCall.id },
+              data: { contacts },
+            });
+            this.logger.debug(`✅ [STEP 4.5] Contacts saved to database`);
+          } else {
+            this.logger.debug(`⏭️ [STEP 4.5] No contacts to save (${contacts.length} contacts, cached call: ${!!cachedCall})`);
+          }
+        } catch (err) {
+          this.logger.error(`❌ [STEP 4.5] Failed to extract contacts: ${err}`);
+        }
+
+        try {
+          this.logger.debug(`🗺️ [STEP 4.6] Saving IVR path`);
+          const session = socketSessions.get(callSid);
+          if (session?.ivrPath && session.ivrPath.hops.length > 0 && cachedCall) {
+            this.logger.log(`🗺️ [STEP 4.6] IVR path (${session.ivrPath.hops.length} hops):`, session.ivrPath);
+            await this.ivrLoggerService.logIvrPath(cachedCall.id, session.ivrPath);
+            this.logger.debug(`✅ [STEP 4.6] IVR path saved to database`);
+          } else {
+            this.logger.debug(`⏭️ [STEP 4.6] No IVR path to save (hops: ${session?.ivrPath?.hops?.length || 0}, cached call: ${!!cachedCall})`);
+          }
+        } catch (err) {
+          this.logger.error(`❌ [STEP 4.6] Failed to save IVR path: ${err}`);
+        }
+        
+        this.logger.log(`🏁 [STEP 4 SUCCESS] Call cleanup completed for ${callSid}`);
+      })();
+    });
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  handleDisconnect(_client: WebSocket) {
+    // per-connection cleanup is handled in handleConnection's close handler
+    this.logger.debug('Client disconnected');
+  }
 }
