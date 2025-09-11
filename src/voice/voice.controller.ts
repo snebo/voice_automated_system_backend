@@ -1,21 +1,22 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import {
   Body,
   Controller,
   Get,
   Logger,
-  Post,
-  Res,
   Param,
+  Post,
   Query,
+  Res,
 } from '@nestjs/common';
-import { Response } from 'express';
 import { CallStatus } from '@prisma/client';
-import { VoiceService } from './voice.service';
-import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
+import { Response } from 'express';
 import { ColdStartService } from './cold-start.service';
 import { CallStatusService } from './services/call-status.service';
+import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { TranscriptService } from './services/transcript.service';
 import { GoalInput } from './types';
+import { VoiceService } from './voice.service';
 
 @Controller()
 export class VoiceController {
@@ -48,14 +49,21 @@ export class VoiceController {
   ) {
     const { to, hospital, goal } = body;
     this.logger.log(`🚀 [STEP 1] Starting outbound call to ${to}`);
-    this.logger.debug(`📋 Call parameters: hospital=${hospital}, goal=${JSON.stringify(goal)}`);
+    this.logger.debug(
+      `📋 Call parameters: hospital=${hospital}, goal=${JSON.stringify(goal)}`,
+    );
 
     try {
       const callId = await this.voiceService.initiateCall(to, hospital, goal);
-      this.logger.log(`✅ [STEP 1 COMPLETE] Call initiated successfully - Database ID: ${callId}`);
+      this.logger.log(
+        `✅ [STEP 1 COMPLETE] Call initiated successfully - Database ID: ${callId}`,
+      );
       return { callId };
     } catch (error) {
-      this.logger.error(`❌ [STEP 1 FAILED] Call initiation failed: ${error.message}`, error.stack);
+      this.logger.error(
+        `❌ [STEP 1 FAILED] Call initiation failed: ${error.message}`,
+        error.stack,
+      );
       throw error;
     }
   }
@@ -63,8 +71,10 @@ export class VoiceController {
   @Post('voice/answer')
   async handleVoiceAnswer(@Body() body: any, @Res() res: Response) {
     const answeredAt = new Date().toISOString();
-    const callSid = body.CallSid;
-    this.logger.log(`📞 [STEP 2] Call answered at: ${answeredAt} for call ${callSid}`);
+    const callSid = <string>body.CallSid;
+    this.logger.log(
+      `📞 [STEP 2] Call answered at: ${answeredAt} for call ${callSid}`,
+    );
     this.logger.debug(`📋 Twilio callback body: ${JSON.stringify(body)}`);
 
     try {
@@ -74,21 +84,30 @@ export class VoiceController {
       this.logger.debug(`🏥 [STEP 2A] Found hospital: ${hospital || 'None'}`);
 
       this.logger.debug(`📝 [STEP 2B] Generating TwiML for call ${callSid}`);
-      const twiml = await this.voiceService.generateAnswerTwiML(callSid, hospital);
+      const twiml = await this.voiceService.generateAnswerTwiML(
+        callSid,
+        hospital,
+      );
       const twimlReturnedAt = new Date().toISOString();
-      this.logger.log(`✅ [STEP 2 COMPLETE] TwiML returned at: ${twimlReturnedAt}`);
+      this.logger.log(
+        `✅ [STEP 2 COMPLETE] TwiML returned at: ${twimlReturnedAt}`,
+      );
       this.logger.debug(`📄 TwiML content: ${twiml}`);
 
       res.status(200).type('text/xml'); // TwiML markup language header response type
       res.send(twiml);
     } catch (error) {
-      this.logger.error(`❌ [STEP 2 FAILED] Voice answer handling failed: ${error.message}`, error.stack);
+      this.logger.error(
+        `❌ [STEP 2 FAILED] Voice answer handling failed: ${error.message}`,
+        error.stack,
+      );
       res.status(500).send('Error processing call');
     }
   }
 
   @Post('voice/status')
   async handleTwilioStatusCallback(@Body() body: any, @Res() res: Response) {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const {
       CallSid,
       CallStatus: twilioStatus,
@@ -113,8 +132,8 @@ export class VoiceController {
         : undefined;
 
     await this.callStatusService.handleTwilioStatusUpdate(
-      CallSid,
-      twilioStatus,
+      CallSid as string,
+      twilioStatus as string,
       reason,
     );
 

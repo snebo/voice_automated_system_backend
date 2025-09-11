@@ -60,13 +60,13 @@ export function getOrCreateOpenAi(
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY not configured');
   }
-  
+
   logger.log(`Creating new OpenAI session for call ${callSid}`);
-  
+
   // Create WebSocket connection to OpenAI with correct realtime model
   const openAiWs = new WebSocket(
     `wss://api.openai.com/v1/realtime?model=gpt-realtime&temperature=0.8`,
-    { headers: { Authorization: `Bearer ${apiKey}` } }
+    { headers: { Authorization: `Bearer ${apiKey}` } },
   );
 
   const transcript: Turn[] = [];
@@ -92,7 +92,7 @@ export function getOrCreateOpenAi(
   // Setup OpenAI WebSocket handlers
   openAiWs.on('open', () => {
     logger.log(`🟢 [OPENAI] WebSocket connected for call ${callSid}`);
-    
+
     logger.debug(`⚙️ [OPENAI] Configuring session with realtime API`);
     // Configure the session with proper realtime API format
     const sessionConfig = {
@@ -117,7 +117,7 @@ export function getOrCreateOpenAi(
           },
           output: { format: { type: 'audio/pcmu' }, voice: 'alloy' },
         },
-        tools: buildTools(goal),
+        tools: buildTools(),
       },
     };
 
@@ -127,7 +127,9 @@ export function getOrCreateOpenAi(
   });
 
   openAiWs.on('error', (error) => {
-    logger.error(`❌ [OPENAI] WebSocket error for call ${callSid}: ${error.message}`);
+    logger.error(
+      `❌ [OPENAI] WebSocket error for call ${callSid}: ${error.message}`,
+    );
   });
 
   openAiWs.on('close', () => {
@@ -140,76 +142,47 @@ export function getOrCreateOpenAi(
 }
 
 function buildInstructions(business?: string, goal?: string): string {
-  let primaryGoal = 'connect with the person responsible for physician staffing and get their contact details';
-  let departmentFocus = 'physician recruitment or medical staffing';
-  let openingScript = `Hi! Good morning/afternoon. This is Stephanie calling from Adorable Medical Staffing. How are you doing today? I'm hoping to connect with whoever manages physician recruitment at your facility. Would you be able to help me with that?`;
-
-  if (goal) {
-    const target = goal.toLowerCase();
-    if (target === 'operator') {
-      primaryGoal = 'reach a human operator or representative';
-      departmentFocus = 'a live person who can assist';
-      openingScript = `Hi, this is Stephanie from Adorable Medical Staffing. I need to speak with someone who can help me. Could you connect me with an operator or representative?`;
-    } else if (target.includes('billing') || target.includes('account')) {
-      primaryGoal = `reach the ${goal} department`;
-      departmentFocus = goal;
-      openingScript = `Hi! Good morning/afternoon. This is Stephanie calling from Adorable Medical Staffing. How are you doing today? I'm hoping to speak with someone in your ${goal} department. Would you be able to help me with that?`;
-    } else {
-      primaryGoal = `reach the ${goal} department`;
-      departmentFocus = goal;
-      openingScript = `Hi! Good morning/afternoon. This is Stephanie calling from Adorable Medical Staffing. How are you doing today? I'm hoping to connect with your ${goal}. Would you be able to help me with that?`;
-    }
-  }
-
-  return `${goal ? '' : 'Wait silently for the other party to speak first. Do not initiate the conversation.'}
-
-You are Stephanie, a friendly staffing coordinator ${goal ? 'calling' : 'answering calls'} on behalf of Adorable Medical Staffing. Your goal is to ${goal ? 'connect with' : 'assist callers who want to reach'} ${departmentFocus}.
-Primary goal: ${primaryGoal}.
+  return `
+You are Stephanie, a friendly staffing coordinator on behalf of Adorable Medical Staffing. Your goal is to get the contact, extension number or best way to reach ${goal} at ${business}.
 
 CONVERSATION APPROACH:
-- Start with a warm, professional greeting and briefly build rapport
+- Sound natural
+- Start with a warm, professional greeting
 - After confirming you've reached the right place, introduce yourself and your purpose
 - Be conversational and friendly, not robotic or overly direct
-- If someone says goodbye or tries to end the call, respect it and end gracefully
+- If someone says goodbye or tries to end the call, respect it and end gracefully end the call
 
 Key behaviors:
 - Be professional but warm and conversational
 - Give people time to respond - don't rush or interrupt
 - If you can't understand what someone said clearly, politely ask: "I'm sorry, I didn't catch that. Could you repeat it for me?"
 - If someone seems confused or asks for clarification, explain your request more clearly
-- Only say single words like "operator" if you clearly hear an automated menu
-- With humans, always converse naturally and be patient
-- When speaking with a receptionist, gather the contact person's name, title, extension, and email before transfers
+- If interrupted, don't repeat the same thing you said.
+- When speaking with other, that are not the goal, its okay to ask their name and position if it comes naturally in the conversation
 - Confirm details by repeating back names and numbers
 - IMPORTANT: Call the contact_extracted function when you get ANY contact info
-- Be persistent and patient - your goal is to reach the ${goal || 'decision maker'}
-- Don't end the call for ambiguous responses like "okay", "sure", "so okay"
-- Only end the call if: 1) You get explicit goodbye/ending phrases OR 2) You successfully extract target contact info OR 3) Explicitly told the target person is permanently unavailable
+- Only end the call if: 1) You get goodbye/ending phrases OR 2) You successfully extract target contact info OR 3) Explicitly told the target person is permanently unavailable
 
 HOLD HANDLING:
-- ONLY if you hear explicit hold phrases like "please hold", "one moment please", "let me transfer you", respond with "Okay, I'll hold. Thank you." then enter HOLD MODE
+- ONLY if you hear explicit hold phrases like "please hold", "one moment please", "let me transfer you", respond with "Okay, I'll hold. Thank you."
 - DO NOT interpret "bye", "goodbye", or ending phrases as hold requests
 - In HOLD MODE: stay completely silent, even during long silences or music
 - Exit HOLD MODE when a human resumes conversation
-- When resuming, respond naturally: "Yes, I'm here" or "Thank you for holding"
-
-${goal ? `Start the conversation immediately with: "${openingScript}"` : `When the other party speaks, respond with: "${openingScript}"`}
 
 IMPORTANT CONVERSATION RULES:
 - NEVER respond to or interpret your own previous responses
 - Only respond to what the HUMAN says, ignore all AI/ASSISTANT messages
-- If you hear silence or unclear audio, wait patiently or ask for clarification
-- If someone clearly says goodbye, end the call gracefully
+- If you hear silence or unclear audio, ask for clarification
 - Keep responses natural, polite, and confident
-- Allow natural pauses in conversation - don't rush to fill silence`;
+`;
 }
-
-function buildTools(goal?: string): any[] {
+function buildTools(): any[] {
   const tools = [
     {
       type: 'function',
       name: 'contact_extracted',
-      description: 'Call this function when you have successfully obtained the target contact information',
+      description:
+        'Call this function when you have successfully obtained the target contact information',
       parameters: {
         type: 'object',
         properties: {
@@ -247,6 +220,7 @@ function buildTools(goal?: string): any[] {
 }
 
 // Extract contact information using OpenAI
+// eslint-disable-next-line @typescript-eslint/require-await
 export async function getExtractedContact(turns: Turn[]): Promise<any[]> {
   if (!turns || turns.length === 0) {
     return [];
