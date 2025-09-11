@@ -23,6 +23,7 @@ import {
 import { CallStatusService } from './services/call-status.service';
 import { IvrLoggerService } from './services/ivr-logger.service';
 import { TranscriptService } from './services/transcript.service';
+import { pcmuToPcm16_24k, pcm16_24kToPcmu, SILENCE_FRAMES, validateAudioBuffer, AudioQualityMonitor } from './audio-converter';
 
 const SHOW_TIMING_MATH = false;
 
@@ -275,12 +276,23 @@ export class VoiceGateway
             const currentClient = session?.client;
             const currentStreamSid = session?.streamSid;
 
-            // forward audio back to client (use latest client)
+            // Convert outgoing PCM16 from OpenAI to PCMU for Twilio
             if (currentClient && currentClient.readyState === WebSocket.OPEN) {
+              const pcm16Buffer = Buffer.from(response.delta, 'base64');
+              const pcmuBuffer = pcm16_24kToPcmu(pcm16Buffer);
+              const pcmuBase64 = pcmuBuffer.toString('base64');
+              
+              // Log conversion metrics occasionally
+              if (Math.random() < 0.001) { // 0.1% of frames
+                this.logger.debug(
+                  `🔉 [AUDIO] Output conversion: PCM16 ${pcm16Buffer.length}B → PCMU ${pcmuBuffer.length}B (${(pcmuBuffer.length / pcm16Buffer.length).toFixed(2)}x size)`,
+                );
+              }
+              
               const audioDelta = {
                 event: 'media',
                 streamSid: currentStreamSid || '',
-                media: { payload: response.delta },
+                media: { payload: pcmuBase64 }, // Send converted PCMU to Twilio
               };
               currentClient.send(JSON.stringify(audioDelta));
             } else {
@@ -629,18 +641,30 @@ export class VoiceGateway
                 `🎵 [AUDIO] Received media timestamp: ${latestMediaTimeStamp}ms`,
               );
 
+            // Convert incoming PCMU from Twilio to PCM16 for OpenAI
+            const pcmuBuffer = Buffer.from(data.media.payload, 'base64');
+            const pcm16Buffer = pcmuToPcm16_24k(pcmuBuffer);
+            const pcm16Base64 = pcm16Buffer.toString('base64');
+            
+            // Log audio quality metrics occasionally
+            if (Math.random() < 0.001) { // 0.1% of frames
+              this.logger.debug(
+                `🔊 [AUDIO] Format conversion: PCMU ${pcmuBuffer.length}B → PCM16 ${pcm16Buffer.length}B (${(pcm16Buffer.length / pcmuBuffer.length).toFixed(1)}x size)`,
+              );
+            }
+            
             if (openAiWs && openAiWs.readyState === WebSocket.OPEN) {
               openAiWs.send(
                 JSON.stringify({
                   type: 'input_audio_buffer.append',
-                  audio: data.media.payload,
+                  audio: pcm16Base64, // Send converted PCM16 to OpenAI
                 }),
               );
             } else {
-              // queue until socket is open
-              pendingAudio.push(data.media.payload);
+              // queue converted audio until socket is open
+              pendingAudio.push(pcm16Base64);
               this.logger.debug(
-                `📦 [AUDIO] Queued audio frame (OpenAI not ready), queue size: ${pendingAudio.length}`,
+                `📦 [AUDIO] Queued converted audio frame (OpenAI not ready), queue size: ${pendingAudio.length}`,
               );
             }
             break;
@@ -724,8 +748,9 @@ export class VoiceGateway
       }
     });
 
-    // since twilio simply stops sending frames on silence, we create silent frames to send to openai
-    const SILENCE_FRAME = Buffer.alloc(160, 0).toString('base64'); // Zero-filled frames for OpenAI
+    // Audio format constants - Twilio uses PCMU, OpenAI uses PCM16
+    const TWILIO_SILENCE_FRAME = SILENCE_FRAMES.PCMU_8K;  // PCMU silence for Twilio
+    const OPENAI_SILENCE_FRAME = SILENCE_FRAMES.PCM16_24K; // PCM16 silence for OpenAI
     const GAP_THRESHOLD = 300; // how long to wait before injecting frames (ms)
     const FRAME_INTERVAL = 40; // how often to inject after gap
 
@@ -738,11 +763,11 @@ export class VoiceGateway
           openAiWs.send(
             JSON.stringify({
               type: 'input_audio_buffer.append',
-              audio: SILENCE_FRAME,
+              audio: OPENAI_SILENCE_FRAME, // Use PCM16 silence for OpenAI
             }),
           );
           if (!injectingSilence) {
-            this.logger.debug('Started silence injection');
+            this.logger.debug('Started silence injection (PCM16 24kHz)');
             injectingSilence = true;
           }
         }

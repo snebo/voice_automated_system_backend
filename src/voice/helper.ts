@@ -104,18 +104,18 @@ export function getOrCreateOpenAi(
         output_modalities: ['audio'],
         audio: {
           input: {
-            format: { type: 'audio/pcmu' },
+            format: { type: 'audio/pcm16', sample_rate: 24000 },
             transcription: { model: 'gpt-4o-mini-transcribe' },
             turn_detection: {
               type: 'server_vad',
-              threshold: 0.65,
-              silence_duration_ms: 200,
+              threshold: 0.75,
+              silence_duration_ms: 150,
               prefix_padding_ms: 300,
               create_response: true,
               interrupt_response: true,
             },
           },
-          output: { format: { type: 'audio/pcmu' }, voice: 'alloy' },
+          output: { format: { type: 'audio/pcm16', sample_rate: 24000 }, voice: 'alloy' },
         },
         tools: buildTools(),
       },
