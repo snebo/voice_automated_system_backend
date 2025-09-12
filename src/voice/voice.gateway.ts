@@ -624,9 +624,8 @@ export class VoiceGateway
                 this.logger.debug(
                   `✅ [STEP 3.2] Call record cached: ${cachedCall.id}`,
                 );
-                await this.callStatusService.updateStatus(
+                await this.callStatusService.markInProgress(
                   cachedCall.id,
-                  CallStatus.IN_PROGRESS,
                   'WebSocket stream connected',
                 );
                 this.logger.debug(
@@ -967,17 +966,15 @@ export class VoiceGateway
           if (cachedCall) {
             if (contactExtractionSuccessful) {
               this.logger.debug(`📊 [STEP 4.5] Goal achieved - updating call status to COMPLETED`);
-              await this.callStatusService.updateStatus(
+              await this.callStatusService.markCompleted(
                 cachedCall.id,
-                CallStatus.COMPLETED,
                 'Goal achieved - contacts extracted',
               );
               this.logger.debug(`✅ [STEP 4.5] Call status updated to COMPLETED`);
             } else {
               this.logger.debug(`📊 [STEP 4.5] Goal not achieved - updating call status to FAILED`);
-              await this.callStatusService.updateStatus(
+              await this.callStatusService.markFailed(
                 cachedCall.id,
-                CallStatus.FAILED,
                 'Goal not achieved - no contacts extracted',
               );
               this.logger.debug(`✅ [STEP 4.5] Call status updated to FAILED`);

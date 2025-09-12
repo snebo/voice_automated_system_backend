@@ -71,10 +71,17 @@ export class RetryService {
         include: { call: true },
       });
 
-      if (!retryConfig || !retryConfig.enabled) {
-        this.logger.debug(`No retry config or disabled for call ${callId}`);
+      if (!retryConfig) {
+        this.logger.debug(`No retry config found for call ${callId}`);
         return false;
       }
+      
+      if (!retryConfig.enabled) {
+        this.logger.debug(`Retry config disabled for call ${callId}`);
+        return false;
+      }
+      
+      this.logger.debug(`Found retry config for call ${callId}: attempt ${retryConfig.currentAttempt}/${retryConfig.maxAttempts}, interval ${retryConfig.intervalMinutes}min`);
 
       // Check if max attempts reached
       if (retryConfig.currentAttempt >= retryConfig.maxAttempts) {
@@ -110,6 +117,7 @@ export class RetryService {
       // Add to Redis retry queue (sorted set with timestamp as score)
       const retryTimestamp = Math.floor(nextRetryAt.getTime() / 1000);
       await this.redis.zadd(this.RETRY_QUEUE_KEY, retryTimestamp, callId);
+      this.logger.debug(`Added call ${callId} to Redis retry queue with timestamp ${retryTimestamp} (${nextRetryAt.toISOString()})`);
 
       this.logger.log(
         `Retry scheduled for call ${callId}: attempt ${retryConfig.currentAttempt + 1}/${retryConfig.maxAttempts} at ${nextRetryAt.toISOString()}${reason ? ` (reason: ${reason})` : ''}`
@@ -137,7 +145,9 @@ export class RetryService {
       );
 
       if (dueCallIds.length > 0) {
-        this.logger.debug(`Found ${dueCallIds.length} calls due for retry`);
+        this.logger.log(`Found ${dueCallIds.length} calls due for retry: [${dueCallIds.join(', ')}]`);
+      } else {
+        this.logger.debug(`No calls currently due for retry (checked at timestamp ${currentTimestamp})`);
       }
 
       return dueCallIds;
@@ -166,7 +176,8 @@ export class RetryService {
       }
 
       // Remove from retry queue since we're processing it
-      await this.redis.zrem(this.RETRY_QUEUE_KEY, callId);
+      const removed = await this.redis.zrem(this.RETRY_QUEUE_KEY, callId);
+      this.logger.debug(`Removed call ${callId} from retry queue (${removed} items removed)`);
 
       // Parse original call data
       const originalCallData = retryConfig.originalCallData as unknown as OriginalCallData;
@@ -247,7 +258,8 @@ export class RetryService {
       });
 
       // Remove from retry queue
-      await this.redis.zrem(this.RETRY_QUEUE_KEY, callId);
+      const removed = await this.redis.zrem(this.RETRY_QUEUE_KEY, callId);
+      this.logger.debug(`Removed call ${callId} from retry queue (${removed} items removed)`);
 
       this.logger.log(`Retries disabled for call ${callId}${reason ? ` (${reason})` : ''}`);
     } catch (error) {
@@ -316,12 +328,16 @@ export class RetryService {
         call.contacts.length > 0;
 
       const isCompleted = call.status === CallStatus.COMPLETED;
+      
+      this.logger.debug(`Checking call success for ${callId}: status=${call.status}, hasContacts=${hasContacts}, contactCount=${hasContacts ? (call.contacts as any[]).length : 0}`);
 
       if (isCompleted && hasContacts) {
+        this.logger.log(`Call ${callId} achieved goal: status=${call.status}, contacts=${(call.contacts as any[]).length}`);
         await this.disableRetries(callId, 'GOAL_ACHIEVED');
         return true;
       }
 
+      this.logger.debug(`Call ${callId} has not achieved goal yet: completed=${isCompleted}, hasContacts=${hasContacts}`);
       return false;
     } catch (error) {
       this.logger.error(`Failed to check call success for ${callId}:`, error);

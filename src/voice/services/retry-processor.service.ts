@@ -42,17 +42,19 @@ export class RetryProcessorService implements OnModuleInit, OnModuleDestroy {
 
     this.processingInterval = setInterval(async () => {
       if (this.isProcessing) {
-        this.logger.debug('Retry processor is already processing, skipping this cycle');
+        this.logger.warn('⚠️ Retry processor is already processing, skipping this cycle');
         return;
       }
 
       try {
         this.isProcessing = true;
+        this.logger.debug('🎯 Retry processor cycle starting...');
         await this.processRetries();
       } catch (error) {
-        this.logger.error('Error in retry processing cycle:', error);
+        this.logger.error('❌ Error in retry processing cycle:', error);
       } finally {
         this.isProcessing = false;
+        this.logger.debug('🏁 Retry processor cycle finished');
       }
     }, this.PROCESSING_INTERVAL_MS);
 
@@ -75,16 +77,20 @@ export class RetryProcessorService implements OnModuleInit, OnModuleDestroy {
    */
   private async processRetries(): Promise<void> {
     const startTime = Date.now();
+    const processingId = Math.random().toString(36).substring(7);
+
+    this.logger.debug(`🔄 Starting retry processing cycle ${processingId} at ${new Date().toISOString()}`);
 
     try {
       // Process all due retries
+      this.logger.debug(`🔍 Checking for calls due for retry...`);
       const processedCount = await this.retryService.processDueRetries();
 
       const duration = Date.now() - startTime;
       if (processedCount > 0) {
-        this.logger.log(`Retry processing completed: ${processedCount} calls processed in ${duration}ms`);
+        this.logger.log(`✅ Retry processing cycle ${processingId} completed: ${processedCount} calls processed in ${duration}ms`);
       } else {
-        this.logger.debug(`Retry processing completed: no calls due for retry (${duration}ms)`);
+        this.logger.debug(`✅ Retry processing cycle ${processingId} completed: no calls due for retry (${duration}ms)`);
       }
 
       // Optional: Clean up old retry records (calls older than 7 days)
@@ -109,16 +115,22 @@ export class RetryProcessorService implements OnModuleInit, OnModuleDestroy {
    */
   async triggerRetryProcessing(): Promise<number> {
     if (this.isProcessing) {
+      this.logger.warn('⚠️ Manual retry processing requested but processing is already in progress');
       throw new Error('Retry processing is already in progress');
     }
 
-    this.logger.log('Manually triggering retry processing...');
+    const startTime = Date.now();
+    this.logger.log('🚀 Manually triggering retry processing...');
     
     try {
       this.isProcessing = true;
       const processedCount = await this.retryService.processDueRetries();
-      this.logger.log(`Manual retry processing completed: ${processedCount} calls processed`);
+      const duration = Date.now() - startTime;
+      this.logger.log(`✅ Manual retry processing completed: ${processedCount} calls processed in ${duration}ms`);
       return processedCount;
+    } catch (error) {
+      this.logger.error('❌ Manual retry processing failed:', error);
+      throw error;
     } finally {
       this.isProcessing = false;
     }

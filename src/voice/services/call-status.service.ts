@@ -221,10 +221,18 @@ export class CallStatusService {
     const prisma = this.coldStartService.getPrismaClient();
 
     try {
-      // Find call by Twilio SID
+      // Find call by Twilio SID with recent status history
       const call = await prisma.call.findUnique({
         where: { twilioCallSid },
-        select: { id: true, status: true },
+        select: { 
+          id: true, 
+          status: true,
+          endedReason: true,
+          statusHistory: {
+            take: 5,
+            orderBy: { createdAt: 'desc' }
+          }
+        },
       });
 
       if (!call) {
@@ -241,6 +249,31 @@ export class CallStatusService {
           `Ignoring Twilio status ${twilioStatus} for call ${call.id}`,
         );
         return;
+      }
+
+      // Check if call already has a goal-based terminal status
+      if (this.isTerminalStatus(call.status) && call.endedReason) {
+        const isGoalBased = call.endedReason.includes('Goal achieved') || 
+                           call.endedReason.includes('Goal not achieved') ||
+                           call.endedReason.includes('contacts extracted') ||
+                           call.endedReason.includes('no contacts extracted');
+        
+        // Don't override goal-based decisions with generic Twilio status
+        if (isGoalBased && twilioStatus === 'completed') {
+          this.logger.debug(
+            `Not overriding goal-based status for call ${call.id}: ${call.status} (${call.endedReason})`
+          );
+          return;
+        }
+        
+        // Only override if Twilio has more specific error information
+        const hasError = reason && (reason.includes('Error') || reason.includes('failed'));
+        if (isGoalBased && !hasError) {
+          this.logger.debug(
+            `Not overriding goal-based status for call ${call.id} with generic Twilio status: ${twilioStatus}`
+          );
+          return;
+        }
       }
 
       await this.updateStatus(
@@ -320,20 +353,26 @@ export class CallStatusService {
    * Mark call as completed (successful goal achievement)
    */
   async markCompleted(callId: string, reason?: string): Promise<void> {
+    const completionReason = reason || 'Goal achieved';
+    this.logger.log(`🎆 Marking call ${callId} as COMPLETED: ${completionReason}`);
+    
     await this.updateStatus(
       callId,
       CallStatus.COMPLETED,
-      reason || 'Goal achieved',
+      completionReason,
     );
     
     // Check if goal is achieved and disable retries
     try {
+      this.logger.debug(`🎯 Checking goal achievement for call ${callId}...`);
       const goalAchieved = await this.retryService.checkCallSuccess(callId);
       if (goalAchieved) {
-        this.logger.log(`Goal achieved for call ${callId}, retries disabled`);
+        this.logger.log(`✅ Goal achieved for call ${callId}, retries will be disabled`);
+      } else {
+        this.logger.debug(`⚠️ Call ${callId} marked completed but goal not verified as achieved`);
       }
     } catch (error) {
-      this.logger.error(`Failed to check goal achievement for call ${callId}:`, error);
+      this.logger.error(`❌ Failed to check goal achievement for call ${callId}:`, error);
     }
   }
 
@@ -341,16 +380,22 @@ export class CallStatusService {
    * Mark call as failed (goal not achieved or error)
    */
   async markFailed(callId: string, reason?: string): Promise<void> {
-    await this.updateStatus(callId, CallStatus.FAILED, reason || 'Call failed');
+    const failureReason = reason || 'Call failed';
+    this.logger.log(`❌ Marking call ${callId} as FAILED: ${failureReason}`);
+    
+    await this.updateStatus(callId, CallStatus.FAILED, failureReason);
     
     // Try to schedule a retry if configured
     try {
+      this.logger.debug(`🔄 Attempting to schedule retry for failed call ${callId}...`);
       const retryScheduled = await this.retryService.scheduleRetry(callId, reason);
       if (retryScheduled) {
-        this.logger.log(`Retry scheduled for failed call ${callId}`);
+        this.logger.log(`✅ Retry scheduled for failed call ${callId}`);
+      } else {
+        this.logger.log(`⚠️ No retry scheduled for failed call ${callId} (max attempts reached or retries disabled)`);
       }
     } catch (error) {
-      this.logger.error(`Failed to schedule retry for call ${callId}:`, error);
+      this.logger.error(`❌ Failed to schedule retry for call ${callId}:`, error);
     }
   }
 
