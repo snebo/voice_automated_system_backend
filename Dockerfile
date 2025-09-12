@@ -46,5 +46,5 @@ ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
-# Start Nest (uses dist/main.js)
-CMD ["npm", "run", "start:prod"]
+# Run migrations with timeout then start the app
+CMD ["sh", "-c", "echo 'Starting migration...' && timeout 300 npm run migrate:prod && echo 'Migration complete, starting app...' && npm run start:prod"]
