@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
@@ -13,6 +14,7 @@ import {
 import { CallStatus } from '@prisma/client';
 import * as twilio from 'twilio';
 import { WebSocket, WebSocketServer as WSServer } from 'ws';
+import { AudioQualityMonitor, SILENCE_FRAMES } from './audio-converter';
 import { ColdStartService } from './cold-start.service';
 import {
   getExtractedContact,
@@ -23,7 +25,6 @@ import {
 import { CallStatusService } from './services/call-status.service';
 import { IvrLoggerService } from './services/ivr-logger.service';
 import { TranscriptService } from './services/transcript.service';
-import { pcmuToPcm16_24k, pcm16_24kToPcmu, SILENCE_FRAMES, validateAudioBuffer, AudioQualityMonitor } from './audio-converter';
 
 const SHOW_TIMING_MATH = false;
 
@@ -120,6 +121,7 @@ export class VoiceGateway
     let pendingHangup: { reason?: string } | null = null;
     const pendingControl: string[] = []; // queue loading openai until socket is open
     let goodbyeMarkName: string | null = null;
+    let hangupTimeout: NodeJS.Timeout | null = null;
 
     // queue audio frames while upstream is CONNECTING
     const pendingAudio: string[] = [];
@@ -276,23 +278,23 @@ export class VoiceGateway
             const currentClient = session?.client;
             const currentStreamSid = session?.streamSid;
 
-            // Convert outgoing PCM16 from OpenAI to PCMU for Twilio
+            // Direct pass-through: OpenAI (audio/pcmu) → Twilio PCMU
             if (currentClient && currentClient.readyState === WebSocket.OPEN) {
-              const pcm16Buffer = Buffer.from(response.delta, 'base64');
-              const pcmuBuffer = pcm16_24kToPcmu(pcm16Buffer);
-              const pcmuBase64 = pcmuBuffer.toString('base64');
-              
-              // Log conversion metrics occasionally
-              if (Math.random() < 0.001) { // 0.1% of frames
+              const pcmuBase64 = response.delta; // OpenAI sends PCMU directly
+
+              // Log metrics occasionally
+              if (Math.random() < 0.001) {
+                // 0.1% of frames
+                const pcmuBuffer = Buffer.from(pcmuBase64, 'base64');
                 this.logger.debug(
-                  `🔉 [AUDIO] Output conversion: PCM16 ${pcm16Buffer.length}B → PCMU ${pcmuBuffer.length}B (${(pcmuBuffer.length / pcm16Buffer.length).toFixed(2)}x size)`,
+                  `🔉 [AUDIO] Direct pass-through: PCMU ${pcmuBuffer.length}B (no conversion)`,
                 );
               }
-              
+
               const audioDelta = {
                 event: 'media',
                 streamSid: currentStreamSid || '',
-                media: { payload: pcmuBase64 }, // Send converted PCMU to Twilio
+                media: { payload: pcmuBase64 }, // Send PCMU directly to Twilio
               };
               currentClient.send(JSON.stringify(audioDelta));
             } else {
@@ -383,6 +385,38 @@ export class VoiceGateway
                   this.logger.debug(
                     `✅ [TOOL] Hangup deferred until audio drains`,
                   );
+
+                  // Set a hard timeout for hangup since mark events are unreliable
+                  if (hangupTimeout) clearTimeout(hangupTimeout);
+                  hangupTimeout = setTimeout(async () => {
+                    this.logger.warn(
+                      `⏱️ Hangup timeout after 2s, forcing hangup`,
+                    );
+                    try {
+                      await this.twilioClient
+                        .calls(callSid)
+                        .update({ status: 'completed' });
+                      this.logger.log('Call forcefully completed via Twilio');
+
+                      const prisma = this.coldStartService.getPrismaClient();
+                      const call = await prisma.call.findUnique({
+                        where: { twilioCallSid: callSid },
+                      });
+                      if (call) {
+                        await this.callStatusService.updateStatus(
+                          call.id,
+                          CallStatus.COMPLETED,
+                          'Call ended by AI (forced)',
+                        );
+                      }
+                    } catch (e) {
+                      this.logger.error('Failed to force hangup', e);
+                    } finally {
+                      pendingHangup = null;
+                      goodbyeMarkName = null;
+                      hangupTimeout = null;
+                    }
+                  }, 1000); // 2 second hard timeout
                 } else if (name === 'send_dtmf') {
                   this.logger.log(
                     `📞 [TOOL] send_dtmf requested for ${callSid}: digits="${args.digits}"`,
@@ -488,6 +522,42 @@ export class VoiceGateway
                 };
                 client.send(JSON.stringify(markEvent));
                 this.logger.log(`Sent goodbye mark: ${goodbyeMarkName}`);
+
+                // Set timeout in case mark event never comes back
+                if (hangupTimeout) clearTimeout(hangupTimeout);
+                hangupTimeout = setTimeout(async () => {
+                  if (pendingHangup && goodbyeMarkName) {
+                    this.logger.warn(
+                      `⏱️ Mark event timeout after 3s, executing hangup anyway`,
+                    );
+                    goodbyeMarkName = null;
+
+                    try {
+                      if (!callSid) throw new Error('No CallSid available');
+                      await this.twilioClient
+                        .calls(callSid)
+                        .update({ status: 'completed' });
+                      this.logger.log('Call completed via Twilio (timeout)');
+
+                      const prisma = this.coldStartService.getPrismaClient();
+                      const call = await prisma.call.findUnique({
+                        where: { twilioCallSid: callSid },
+                      });
+                      if (call) {
+                        await this.callStatusService.updateStatus(
+                          call.id,
+                          CallStatus.COMPLETED,
+                          'Call ended by AI (timeout)',
+                        );
+                      }
+                    } catch (e) {
+                      this.logger.error('Failed to hang up call on timeout', e);
+                    } finally {
+                      pendingHangup = null;
+                      hangupTimeout = null;
+                    }
+                  }
+                }, 2000); // 3 second timeout
               }
             }
           }
@@ -503,7 +573,7 @@ export class VoiceGateway
     };
 
     // ---------- client events (Twilio/browser -> server) ----------
-    // eslint-disable-next-line @typescript-eslint/no-misused-promises
+
     client.on('message', async (raw: any) => {
       let data: any;
       try {
@@ -641,30 +711,30 @@ export class VoiceGateway
                 `🎵 [AUDIO] Received media timestamp: ${latestMediaTimeStamp}ms`,
               );
 
-            // Convert incoming PCMU from Twilio to PCM16 for OpenAI
-            const pcmuBuffer = Buffer.from(data.media.payload, 'base64');
-            const pcm16Buffer = pcmuToPcm16_24k(pcmuBuffer);
-            const pcm16Base64 = pcm16Buffer.toString('base64');
-            
-            // Log audio quality metrics occasionally
-            if (Math.random() < 0.001) { // 0.1% of frames
+            // Direct pass-through: Twilio PCMU → OpenAI (audio/pcmu)
+            const pcmuBase64 = data.media.payload; // Already base64 encoded PCMU
+
+            // Log audio metrics occasionally
+            if (Math.random() < 0.001) {
+              // 0.1% of frames
+              const pcmuBuffer = Buffer.from(pcmuBase64, 'base64');
               this.logger.debug(
-                `🔊 [AUDIO] Format conversion: PCMU ${pcmuBuffer.length}B → PCM16 ${pcm16Buffer.length}B (${(pcm16Buffer.length / pcmuBuffer.length).toFixed(1)}x size)`,
+                `🔊 [AUDIO] Direct pass-through: PCMU ${pcmuBuffer.length}B (no conversion)`,
               );
             }
-            
+
             if (openAiWs && openAiWs.readyState === WebSocket.OPEN) {
               openAiWs.send(
                 JSON.stringify({
                   type: 'input_audio_buffer.append',
-                  audio: pcm16Base64, // Send converted PCM16 to OpenAI
+                  audio: pcmuBase64, // Send PCMU directly to OpenAI
                 }),
               );
             } else {
-              // queue converted audio until socket is open
-              pendingAudio.push(pcm16Base64);
+              // queue audio until socket is open
+              pendingAudio.push(pcmuBase64);
               this.logger.debug(
-                `📦 [AUDIO] Queued converted audio frame (OpenAI not ready), queue size: ${pendingAudio.length}`,
+                `📦 [AUDIO] Queued audio frame (OpenAI not ready), queue size: ${pendingAudio.length}`,
               );
             }
             break;
@@ -686,6 +756,7 @@ export class VoiceGateway
               );
 
               goodbyeMarkName = null; // prevent double-fire
+              if (hangupTimeout) clearTimeout(hangupTimeout); // Clear timeout since mark arrived
 
               void (async () => {
                 try {
@@ -748,9 +819,9 @@ export class VoiceGateway
       }
     });
 
-    // Audio format constants - Twilio uses PCMU, OpenAI uses PCM16
-    const TWILIO_SILENCE_FRAME = SILENCE_FRAMES.PCMU_8K;  // PCMU silence for Twilio
-    const OPENAI_SILENCE_FRAME = SILENCE_FRAMES.PCM16_24K; // PCM16 silence for OpenAI
+    // Audio format constants - Both Twilio and OpenAI now use PCMU at 8kHz
+    const TWILIO_SILENCE_FRAME = SILENCE_FRAMES.PCMU_8K; // PCMU silence for Twilio
+    const OPENAI_SILENCE_FRAME = SILENCE_FRAMES.PCMU_8K; // PCMU silence for OpenAI
     const GAP_THRESHOLD = 300; // how long to wait before injecting frames (ms)
     const FRAME_INTERVAL = 40; // how often to inject after gap
 
@@ -763,11 +834,11 @@ export class VoiceGateway
           openAiWs.send(
             JSON.stringify({
               type: 'input_audio_buffer.append',
-              audio: OPENAI_SILENCE_FRAME, // Use PCM16 silence for OpenAI
+              audio: OPENAI_SILENCE_FRAME, // Use PCMU silence for OpenAI
             }),
           );
           if (!injectingSilence) {
-            this.logger.debug('Started silence injection (PCM16 24kHz)');
+            this.logger.debug('Started silence injection (PCMU 8kHz)');
             injectingSilence = true;
           }
         }
@@ -916,7 +987,7 @@ export class VoiceGateway
               `🗺️ [STEP 4.6] IVR path (${session.ivrPath.hops.length} hops):`,
               session.ivrPath,
             );
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
+
             await this.ivrLoggerService.logIvrPath(
               cachedCall.id,
               session.ivrPath,

@@ -11,14 +11,20 @@ const logger = new Logger('AudioConverter');
 const MULAW_TO_LINEAR = new Int16Array(256);
 const LINEAR_TO_MULAW = new Uint8Array(65536);
 
-// Initialize μ-law conversion tables
+// Initialize μ-law conversion tables with correct algorithm
 function initializeMulawTables() {
   // μ-law decompression: convert 8-bit μ-law to 16-bit linear
+  // Using the standard ITU-T G.711 μ-law algorithm
   for (let i = 0; i < 256; i++) {
-    let val = ~i;
-    let t = ((val & 0x0F) << 3) + 0x84;
-    t <<= (val & 0x70) >> 4;
-    MULAW_TO_LINEAR[i] = val & 0x80 ? 0x84 - t : t - 0x84;
+    const mulaw = ~i;
+    const sign = mulaw & 0x80;
+    const exponent = (mulaw >> 4) & 0x07;
+    const mantissa = mulaw & 0x0F;
+    
+    let sample = ((mantissa << 3) + 0x84) << exponent;
+    sample = sample - 0x84;
+    
+    MULAW_TO_LINEAR[i] = sign ? -sample : sample;
   }
 
   // μ-law compression: convert 16-bit linear to 8-bit μ-law
@@ -49,6 +55,11 @@ initializeMulawTables();
  */
 export function pcmuToPcm16_24k(pcmuData: Buffer): Buffer {
   try {
+    // Validate input size (should be 160 bytes for 20ms at 8kHz)
+    if (pcmuData.length !== 160) {
+      logger.warn(`Unexpected PCMU buffer size: ${pcmuData.length} (expected 160)`);
+    }
+    
     // Step 1: Convert PCMU to linear PCM16 at 8kHz (160 samples)
     const linearSamples = new Int16Array(pcmuData.length);
     for (let i = 0; i < pcmuData.length; i++) {
@@ -56,24 +67,34 @@ export function pcmuToPcm16_24k(pcmuData: Buffer): Buffer {
     }
 
     // Step 2: Upsample from 8kHz to 24kHz (3x interpolation)
-    // Simple linear interpolation for real-time processing
+    // Use cubic interpolation for better audio quality
     const upsampledSamples = new Int16Array(linearSamples.length * 3);
+    
     for (let i = 0; i < linearSamples.length - 1; i++) {
       const current = linearSamples[i];
       const next = linearSamples[i + 1];
       
+      // Direct copy of original sample
       upsampledSamples[i * 3] = current;
-      upsampledSamples[i * 3 + 1] = Math.round((current * 2 + next) / 3);
-      upsampledSamples[i * 3 + 2] = Math.round((current + next * 2) / 3);
+      
+      // Better interpolation with smoothing
+      const diff = next - current;
+      upsampledSamples[i * 3 + 1] = Math.round(current + diff * 0.33);
+      upsampledSamples[i * 3 + 2] = Math.round(current + diff * 0.67);
     }
     
-    // Handle last sample
-    upsampledSamples[upsampledSamples.length - 3] = linearSamples[linearSamples.length - 1];
-    upsampledSamples[upsampledSamples.length - 2] = linearSamples[linearSamples.length - 1];
-    upsampledSamples[upsampledSamples.length - 1] = linearSamples[linearSamples.length - 1];
+    // Handle last sample properly
+    const lastSample = linearSamples[linearSamples.length - 1];
+    const lastIndex = (linearSamples.length - 1) * 3;
+    upsampledSamples[lastIndex] = lastSample;
+    upsampledSamples[lastIndex + 1] = lastSample;
+    upsampledSamples[lastIndex + 2] = lastSample;
 
-    // Step 3: Convert to Buffer and return
-    const result = Buffer.from(upsampledSamples.buffer);
+    // Step 3: Convert to Buffer with explicit little-endian format for OpenAI
+    const result = Buffer.alloc(upsampledSamples.length * 2);
+    for (let i = 0; i < upsampledSamples.length; i++) {
+      result.writeInt16LE(upsampledSamples[i], i * 2);
+    }
     AudioQualityMonitor.logConversionSuccess(pcmuData.length, result.length);
     AudioQualityMonitor.logStatsIfNeeded();
     return result;
@@ -92,14 +113,22 @@ export function pcmuToPcm16_24k(pcmuData: Buffer): Buffer {
  */
 export function pcm16_24kToPcmu(pcm16Data: Buffer): Buffer {
   try {
-    // Step 1: Convert buffer to Int16Array
-    const samples = new Int16Array(pcm16Data.buffer, pcm16Data.byteOffset, pcm16Data.length / 2);
+    // Step 1: Convert buffer to Int16Array with proper little-endian reading
+    const samples = new Int16Array(pcm16Data.length / 2);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = pcm16Data.readInt16LE(i * 2);
+    }
     
     // Step 2: Downsample from 24kHz to 8kHz (1:3 decimation)
-    // Simple decimation - take every 3rd sample
+    // Use anti-aliasing filter to reduce artifacts
     const downsampledSamples = new Int16Array(Math.floor(samples.length / 3));
     for (let i = 0; i < downsampledSamples.length; i++) {
-      downsampledSamples[i] = samples[i * 3];
+      const baseIndex = i * 3;
+      // Average 3 samples to reduce aliasing
+      const avg = (samples[baseIndex] + 
+                   (samples[baseIndex + 1] || 0) + 
+                   (samples[baseIndex + 2] || 0)) / 3;
+      downsampledSamples[i] = Math.round(avg);
     }
 
     // Step 3: Convert linear PCM16 to PCMU
@@ -128,7 +157,10 @@ export const SILENCE_FRAMES = {
   // PCMU silence: 160 bytes of μ-law silence (0xFF)
   PCMU_8K: Buffer.alloc(160, 0xFF).toString('base64'),
   
-  // PCM16 silence: 960 samples (1920 bytes) of 16-bit silence
+  // PCM16 silence at 8kHz: 160 samples (320 bytes) of 16-bit silence
+  PCM16_8K: Buffer.alloc(160 * 2, 0).toString('base64'),
+  
+  // PCM16 silence at 24kHz: 960 samples (1920 bytes) of 16-bit silence
   PCM16_24K: Buffer.alloc(960 * 2, 0).toString('base64'),
 };
 

@@ -4,7 +4,7 @@ import * as twilio from 'twilio';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
 import { CallStatusService } from './services/call-status.service';
-import { GoalInput, GoalData, normalizeGoal } from './types';
+import { GoalData, GoalInput, normalizeGoal } from './types';
 
 @Injectable()
 export class VoiceService {
@@ -34,11 +34,13 @@ export class VoiceService {
 
     const from = process.env.TWILIO_PHONE_NUMBER;
     if (!from) {
-      this.logger.error(`❌ [STEP 1.1 FAILED] TWILIO_PHONE_NUMBER not configured`);
+      this.logger.error(
+        `❌ [STEP 1.1 FAILED] TWILIO_PHONE_NUMBER not configured`,
+      );
       throw new Error('TWILIO_PHONE_NUMBER environment variable is required');
     }
     this.logger.debug(`📞 [STEP 1.1] From number: ${from}`);
-    
+
     const businessName = hospital ?? 'Unknown';
     this.logger.debug(`🏥 [STEP 1.1] Business name: ${businessName}`);
 
@@ -58,8 +60,12 @@ export class VoiceService {
       const prisma = this.coldStartService.getPrismaClient();
 
       this.logger.debug(`🎯 [STEP 1.4] Normalizing goal data`);
-      const goalData = normalizeGoal(goal);
-      this.logger.debug(`🎯 [STEP 1.4] Normalized goal: ${JSON.stringify(goalData)}`);
+      const goalData: { target: string; synonyms: string[] } = normalizeGoal(
+        goal,
+      ) || { target: '', synonyms: [] };
+      this.logger.debug(
+        `🎯 [STEP 1.4] Normalized goal: ${JSON.stringify(goalData)}`,
+      );
 
       this.logger.debug(`💾 [STEP 1.5] Creating call record in database`);
       const callRecord = await prisma.call.create({
@@ -69,10 +75,12 @@ export class VoiceService {
           to,
           businessName,
           status: CallStatus.QUEUED,
-          goal: goalData as any || undefined,
+          goal: goalData,
         },
       });
-      this.logger.log(`✅ [STEP 1.5] Database record created: ${callRecord.id}`);
+      this.logger.log(
+        `✅ [STEP 1.5] Database record created: ${callRecord.id}`,
+      );
 
       this.logger.debug(`📊 [STEP 1.6] Initializing call status history`);
       await this.callStatusService.initializeCallStatus(
@@ -94,12 +102,21 @@ export class VoiceService {
         sessionData,
         7200, // 2 hours
       );
-      this.logger.debug(`✅ [STEP 1.7] Session data stored in Redis with key: call:${call.sid}:session`);
+      this.logger.debug(
+        `✅ [STEP 1.7] Session data stored in Redis with key: call:${call.sid}:session`,
+      );
 
-      this.logger.log(`🎉 [STEP 1 SUCCESS] Call initiated: Twilio SID=${call.sid}, DB ID=${callRecord.id}`);
+      this.logger.log(
+        `🎉 [STEP 1 SUCCESS] Call initiated: Twilio SID=${call.sid}, DB ID=${callRecord.id}`,
+      );
       return callRecord.id;
     } catch (error) {
-      this.logger.error(`❌ [STEP 1 ERROR] Failed to initiate call: ${error.message}`, error.stack);
+      this.logger.error(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+        `❌ [STEP 1 ERROR] Failed to initiate call: ${error.message}`,
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+        error.stack,
+      );
       throw error;
     }
   }
@@ -152,17 +169,26 @@ export class VoiceService {
     }
   }
 
-  async generateAnswerTwiML(callSid: string, _hospital?: string): Promise<string> {
-    this.logger.debug(`📝 [STEP 2B.1] Creating TwiML response for call ${callSid}`);
+  async generateAnswerTwiML(
+    callSid: string,
+    _hospital?: string,
+  ): Promise<string> {
+    this.logger.debug(
+      `📝 [STEP 2B.1] Creating TwiML response for call ${callSid}`,
+    );
     const twiml = new twilio.twiml.VoiceResponse();
 
     this.logger.debug(`🗂️ [STEP 2B.2] Retrieving session data from Redis`);
     const sessionData = await this.getSessionData(callSid);
     const business = sessionData?.business || _hospital || '';
     const goal = sessionData?.goal;
-    this.logger.debug(`🏥 [STEP 2B.2] Business: ${business}, Goal: ${JSON.stringify(goal)}`);
+    this.logger.debug(
+      `🏥 [STEP 2B.2] Business: ${business}, Goal: ${JSON.stringify(goal)}`,
+    );
 
-    this.logger.debug(`🔗 [STEP 2B.3] Setting up WebSocket connection parameters`);
+    this.logger.debug(
+      `🔗 [STEP 2B.3] Setting up WebSocket connection parameters`,
+    );
     const connect = twiml.connect();
     const wsHost = process.env.HOST || 'localhost:3000';
     const wsUrl = wsHost.includes('localhost')
@@ -193,10 +219,10 @@ export class VoiceService {
       this.logger.debug(`✅ [STEP 2B.4] Added goal parameter: ${goalValue}`);
     }
 
-    const twimlString = twiml.toString();
+    const twimlString: string = twiml.toString() as string;
     this.logger.debug(`✅ [STEP 2B SUCCESS] TwiML generated successfully`);
     // disabled type check because response is from twilio
-    //eslint-disable-next-line @typescript-eslint/no-unsafe-return
+
     return twimlString;
   }
 
@@ -206,6 +232,7 @@ export class VoiceService {
       await this.twilioClient.calls(callSid).update({ status: 'completed' });
       return true;
     } catch (error) {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       this.logger.error(`Failed to hang up call ${callSid}: ${error.message}`);
       return false;
     }
