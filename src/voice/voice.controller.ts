@@ -370,10 +370,42 @@ export class VoiceController {
         return { error: 'Call not found' };
       }
 
-      return { callId, contacts: call.contacts || null };
+      // Transform the raw contacts data to match frontend expectations
+      if (call.contacts && Array.isArray(call.contacts)) {
+        return {
+          callId,
+          contacts: {
+            extractedAt: new Date().toISOString(),
+            extractionSuccess: true,
+            contacts: call.contacts,
+            extractionError: null,
+            totalContacts: call.contacts.length,
+          },
+        };
+      }
+
+      return {
+        callId,
+        contacts: {
+          extractedAt: new Date().toISOString(),
+          extractionSuccess: false,
+          contacts: [],
+          extractionError: 'No contacts found',
+          totalContacts: 0,
+        },
+      };
     } catch (error) {
       this.logger.error(`Failed to get contacts for call ${callId}:`, error);
-      return { error: 'Call not found or contacts unavailable' };
+      return {
+        callId,
+        contacts: {
+          extractedAt: new Date().toISOString(),
+          extractionSuccess: false,
+          contacts: [],
+          extractionError: error.message || 'Failed to extract contacts',
+          totalContacts: 0,
+        },
+      };
     }
   }
 }

@@ -390,7 +390,7 @@ export class VoiceGateway
                   if (hangupTimeout) clearTimeout(hangupTimeout);
                   hangupTimeout = setTimeout(async () => {
                     this.logger.warn(
-                      `⏱️ Hangup timeout after 2s, forcing hangup`,
+                      `⏱️ Hangup timeout after 3s, forcing hangup`,
                     );
                     try {
                       await this.twilioClient
@@ -416,7 +416,7 @@ export class VoiceGateway
                       goodbyeMarkName = null;
                       hangupTimeout = null;
                     }
-                  }, 1000); // 2 second hard timeout
+                  }, 3000); // 3 second hard timeout
                 } else if (name === 'send_dtmf') {
                   this.logger.log(
                     `📞 [TOOL] send_dtmf requested for ${callSid}: digits="${args.digits}"`,
@@ -557,7 +557,7 @@ export class VoiceGateway
                       hangupTimeout = null;
                     }
                   }
-                }, 2000); // 3 second timeout
+                }, 3000); // 3 second timeout
               }
             }
           }
