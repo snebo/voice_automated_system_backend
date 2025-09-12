@@ -61,11 +61,9 @@ export class VoiceService {
       const prisma = this.coldStartService.getPrismaClient();
 
       this.logger.debug(`🎯 [STEP 1.4] Normalizing goal data`);
-      const goalData: { target: string; synonyms: string[] } = normalizeGoal(
-        goal,
-      ) || { target: '', synonyms: [] };
+      const goalData = normalizeGoal(goal);
       this.logger.debug(
-        `🎯 [STEP 1.4] Normalized goal: ${JSON.stringify(goalData)}`,
+        `🎯 [STEP 1.4] Normalized goal: ${goalData ? JSON.stringify(goalData) : 'null'}`,
       );
 
       this.logger.debug(`💾 [STEP 1.5] Creating call record in database`);
@@ -76,7 +74,7 @@ export class VoiceService {
           to,
           businessName,
           status: CallStatus.QUEUED,
-          goal: goalData,
+          goal: goalData as any,
         },
       });
       this.logger.log(

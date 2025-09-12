@@ -474,4 +474,39 @@ export class VoiceController {
       return { error: 'Failed to get processor status' };
     }
   }
+
+  @Post('test/create-retry-config/:callId')
+  async testCreateRetryConfig(
+    @Param('callId') callId: string,
+    @Body() body: { to: string; hospital?: string; goal?: any }
+  ) {
+    try {
+      const { to, hospital, goal } = body;
+      await this.retryService.createRetryConfig(
+        callId,
+        {
+          enabled: true,
+          maxAttempts: 3,
+          intervalMinutes: 5,
+          stopConditions: ['COMPLETED', 'MAX_ATTEMPTS'],
+        },
+        { to, hospital, goal }
+      );
+      return { success: true, message: 'Retry config created for testing' };
+    } catch (error) {
+      this.logger.error(`Failed to create test retry config: ${error.message}`);
+      return { error: 'Failed to create retry config' };
+    }
+  }
+
+  @Post('test/schedule-retry/:callId')
+  async testScheduleRetry(@Param('callId') callId: string) {
+    try {
+      const scheduled = await this.retryService.scheduleRetry(callId, 'Manual test');
+      return { success: true, scheduled };
+    } catch (error) {
+      this.logger.error(`Failed to schedule test retry: ${error.message}`);
+      return { error: 'Failed to schedule retry' };
+    }
+  }
 }

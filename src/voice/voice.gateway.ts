@@ -900,29 +900,13 @@ export class VoiceGateway
           });
         }
 
-        try {
-          this.logger.debug(`📊 [STEP 4.4] Updating call status to COMPLETED`);
-          if (cachedCall) {
-            await this.callStatusService.updateStatus(
-              cachedCall.id,
-              CallStatus.COMPLETED,
-              'WebSocket stream closed',
-            );
-            this.logger.debug(`✅ [STEP 4.4] Call status updated to COMPLETED`);
-          } else {
-            this.logger.warn(
-              `⚠️ [STEP 4.4] No cached call to update status for`,
-            );
-          }
-        } catch (error) {
-          this.logger.error(
-            `❌ [STEP 4.4] Failed to update call status: ${error}`,
-          );
-        }
-
+        // Extract contacts first, then determine final call status based on success
+        let contacts: any[] = [];
+        let contactExtractionSuccessful = false;
+        
         try {
           this.logger.debug(
-            `👥 [STEP 4.5] Extracting contacts from transcript`,
+            `👥 [STEP 4.4] Extracting contacts from transcript`,
           );
           const AGENT_NAME = 'Sarah';
           const AGENT_COMPANY = 'Adorable Healthcare';
@@ -932,16 +916,16 @@ export class VoiceGateway
             (t) => t.role === 'user' && !/^DTMF received:/i.test(t.text),
           );
           this.logger.debug(
-            `👥 [STEP 4.5] Filtered ${humanTurns.length} human turns from ${transcript.length} total`,
+            `👥 [STEP 4.4] Filtered ${humanTurns.length} human turns from ${transcript.length} total`,
           );
 
-          let contacts = await getExtractedContact(humanTurns);
+          let extractedContacts = await getExtractedContact(humanTurns);
           this.logger.debug(
-            `👥 [STEP 4.5] Extracted ${contacts.length} raw contacts`,
+            `👥 [STEP 4.4] Extracted ${extractedContacts.length} raw contacts`,
           );
 
           // extra security filter to remove agent from contacts
-          contacts = contacts.filter((c) => {
+          contacts = extractedContacts.filter((c) => {
             const n = (<string>c.name || '').toLowerCase();
             const comp = (<string>c.company || '').toLowerCase();
             return (
@@ -951,28 +935,62 @@ export class VoiceGateway
           });
 
           this.logger.log(
-            `👥 [STEP 4.5] Final contacts (${contacts.length}):`,
+            `👥 [STEP 4.4] Final contacts (${contacts.length}):`,
             contacts,
           );
+
+          contactExtractionSuccessful = contacts.length > 0;
 
           // Save contacts to database using cached call
           if (contacts.length > 0 && cachedCall) {
             this.logger.debug(
-              `💾 [STEP 4.5] Saving ${contacts.length} contacts to database`,
+              `💾 [STEP 4.4] Saving ${contacts.length} contacts to database`,
             );
             const prisma = this.coldStartService.getPrismaClient();
             await prisma.call.update({
               where: { id: cachedCall.id },
               data: { contacts },
             });
-            this.logger.debug(`✅ [STEP 4.5] Contacts saved to database`);
+            this.logger.debug(`✅ [STEP 4.4] Contacts saved to database`);
           } else {
             this.logger.debug(
-              `⏭️ [STEP 4.5] No contacts to save (${contacts.length} contacts, cached call: ${!!cachedCall})`,
+              `⏭️ [STEP 4.4] No contacts to save (${contacts.length} contacts, cached call: ${!!cachedCall})`,
             );
           }
         } catch (err) {
-          this.logger.error(`❌ [STEP 4.5] Failed to extract contacts: ${err}`);
+          this.logger.error(`❌ [STEP 4.4] Failed to extract contacts: ${err}`);
+          contactExtractionSuccessful = false;
+        }
+
+        // Now determine final call status based on goal achievement
+        try {
+          if (cachedCall) {
+            if (contactExtractionSuccessful) {
+              this.logger.debug(`📊 [STEP 4.5] Goal achieved - updating call status to COMPLETED`);
+              await this.callStatusService.updateStatus(
+                cachedCall.id,
+                CallStatus.COMPLETED,
+                'Goal achieved - contacts extracted',
+              );
+              this.logger.debug(`✅ [STEP 4.5] Call status updated to COMPLETED`);
+            } else {
+              this.logger.debug(`📊 [STEP 4.5] Goal not achieved - updating call status to FAILED`);
+              await this.callStatusService.updateStatus(
+                cachedCall.id,
+                CallStatus.FAILED,
+                'Goal not achieved - no contacts extracted',
+              );
+              this.logger.debug(`✅ [STEP 4.5] Call status updated to FAILED`);
+            }
+          } else {
+            this.logger.warn(
+              `⚠️ [STEP 4.5] No cached call to update status for`,
+            );
+          }
+        } catch (error) {
+          this.logger.error(
+            `❌ [STEP 4.5] Failed to update call status: ${error}`,
+          );
         }
 
         try {

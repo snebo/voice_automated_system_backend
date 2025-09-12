@@ -82,6 +82,7 @@ export class CallStatusService {
           data: {
             status: newStatus,
             endedAt: this.isTerminalStatus(newStatus) ? new Date() : undefined,
+            endedReason: this.isTerminalStatus(newStatus) ? reason : undefined,
           },
         });
 
