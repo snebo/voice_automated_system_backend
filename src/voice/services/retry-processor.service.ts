@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy, Inject, forwardRef } from '@nestjs/common';
 import { RetryService } from './retry.service';
 import { CallStatusService } from './call-status.service';
 
@@ -11,6 +11,7 @@ export class RetryProcessorService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly retryService: RetryService,
+    @Inject(forwardRef(() => CallStatusService))
     private readonly callStatusService: CallStatusService,
   ) {}
 

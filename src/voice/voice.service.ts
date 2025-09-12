@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { CallStatus } from '@prisma/client';
 import * as twilio from 'twilio';
 import { ColdStartService } from './cold-start.service';
@@ -14,6 +14,7 @@ export class VoiceService {
   constructor(
     private readonly coldStartService: ColdStartService,
     private readonly redis: RedisService,
+    @Inject(forwardRef(() => CallStatusService))
     private readonly callStatusService: CallStatusService,
   ) {
     this.twilioClient = twilio(
