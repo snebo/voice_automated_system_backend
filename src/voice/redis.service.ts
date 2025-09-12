@@ -174,4 +174,21 @@ export class RedisService implements OnModuleDestroy {
       return null;
     }
   }
+  
+  // Sorted set operations for retry queue
+  async zadd(key: string, score: number, member: string) {
+    return this.kvClient.zadd(key, score, member);
+  }
+  
+  async zrangebyscore(key: string, min: string, max: string) {
+    return this.kvClient.zrangebyscore(key, min, max);
+  }
+  
+  async zrem(key: string, member: string) {
+    return this.kvClient.zrem(key, member);
+  }
+  
+  async zcard(key: string) {
+    return this.kvClient.zcard(key);
+  }
 }

@@ -15,6 +15,8 @@ import { ColdStartService } from './cold-start.service';
 import { CallStatusService } from './services/call-status.service';
 import { IvrOrchestratorService } from './services/ivr-orchestrator.service';
 import { TranscriptService } from './services/transcript.service';
+import { RetryService, RetryConfiguration } from './services/retry.service';
+import { RetryProcessorService } from './services/retry-processor.service';
 import { GoalInput } from './types';
 import { VoiceService } from './voice.service';
 
@@ -28,6 +30,8 @@ export class VoiceController {
     private readonly coldStartService: ColdStartService,
     private readonly callStatusService: CallStatusService,
     private readonly transcriptService: TranscriptService,
+    private readonly retryService: RetryService,
+    private readonly retryProcessor: RetryProcessorService,
   ) {}
 
   @Get('healthz')
@@ -45,9 +49,10 @@ export class VoiceController {
       to: string;
       hospital?: string;
       goal?: GoalInput;
+      retryConfig?: RetryConfiguration;
     },
   ) {
-    const { to, hospital, goal } = body;
+    const { to, hospital, goal, retryConfig } = body;
     this.logger.log(`🚀 [STEP 1] Starting outbound call to ${to}`);
     this.logger.debug(
       `📋 Call parameters: hospital=${hospital}, goal=${JSON.stringify(goal)}`,
@@ -58,6 +63,22 @@ export class VoiceController {
       this.logger.log(
         `✅ [STEP 1 COMPLETE] Call initiated successfully - Database ID: ${callId}`,
       );
+
+      // Create retry configuration if provided
+      if (retryConfig && retryConfig.enabled) {
+        try {
+          await this.retryService.createRetryConfig(callId, retryConfig, {
+            to,
+            hospital,
+            goal,
+          });
+          this.logger.log(`Retry config created for call ${callId}`);
+        } catch (retryError) {
+          this.logger.error(`Failed to create retry config: ${retryError.message}`);
+          // Don't fail the entire call, just log the error
+        }
+      }
+
       return { callId };
     } catch (error) {
       this.logger.error(
@@ -406,6 +427,51 @@ export class VoiceController {
           totalContacts: 0,
         },
       };
+    }
+  }
+
+  // Retry management endpoints
+  @Get('calls/:callId/retry-status')
+  async getRetryStatus(@Param('callId') callId: string) {
+    try {
+      const status = await this.retryService.getRetryStatus(callId);
+      return { callId, retryStatus: status };
+    } catch (error) {
+      this.logger.error(`Failed to get retry status for call ${callId}:`, error);
+      return { error: 'Failed to get retry status' };
+    }
+  }
+
+  @Post('calls/:callId/cancel-retries')
+  async cancelRetries(@Param('callId') callId: string) {
+    try {
+      await this.retryService.cancelRetries(callId);
+      return { success: true, message: 'Retries cancelled' };
+    } catch (error) {
+      this.logger.error(`Failed to cancel retries for call ${callId}:`, error);
+      return { error: 'Failed to cancel retries' };
+    }
+  }
+
+  @Post('admin/trigger-retry-processing')
+  async triggerRetryProcessing() {
+    try {
+      const processed = await this.retryProcessor.triggerRetryProcessing();
+      return { success: true, processedCalls: processed };
+    } catch (error) {
+      this.logger.error('Failed to trigger retry processing:', error);
+      return { error: 'Failed to trigger retry processing' };
+    }
+  }
+
+  @Get('admin/retry-processor-status')
+  async getRetryProcessorStatus() {
+    try {
+      const status = this.retryProcessor.getProcessorStatus();
+      return { success: true, status };
+    } catch (error) {
+      this.logger.error('Failed to get retry processor status:', error);
+      return { error: 'Failed to get processor status' };
     }
   }
 }

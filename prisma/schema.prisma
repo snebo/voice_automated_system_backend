@@ -41,6 +41,7 @@ model Call {
   statusHistory     CallStatusHistory[]
   transcriptTurns   TranscriptTurn[]
   ivrSteps          IvrStep[]
+  retryConfig       RetryConfig?
   
   @@index([status])
   @@index([twilioCallSid])
@@ -91,6 +92,25 @@ model IvrStep {
   Call          Call     @relation(fields: [callId], references: [id])
   
   @@index([callId, seq])
+}
+
+model RetryConfig {
+  id               String      @id @default(cuid())
+  callId           String      @unique
+  enabled          Boolean     @default(true)
+  maxAttempts      Int         @default(3)
+  intervalMinutes  Int         @default(15)
+  currentAttempt   Int         @default(0)
+  nextRetryAt      DateTime?
+  stopConditions   Json        @default("[\"COMPLETED\", \"MAX_ATTEMPTS\"]") // Array of conditions that stop retries
+  originalCallData Json        // Store original call parameters for retry
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  call             Call        @relation(fields: [callId], references: [id], onDelete: Cascade)
+  
+  @@index([nextRetryAt])
+  @@index([enabled, nextRetryAt])
 }
 
 model Business {

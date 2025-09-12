@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject, forwardRef } from '@nestjs/common';
 import { CallStatus } from '@prisma/client';
 import { ColdStartService } from '../cold-start.service';
+import { RetryService } from './retry.service';
 
 interface StatusTransition {
   from: CallStatus;
@@ -38,7 +39,11 @@ export class CallStatusService {
     [CallStatus.FAILED, []], // Terminal state
   ]);
 
-  constructor(private readonly coldStartService: ColdStartService) {}
+  constructor(
+    private readonly coldStartService: ColdStartService,
+    @Inject(forwardRef(() => RetryService))
+    private readonly retryService: RetryService,
+  ) {}
 
   /**
    * Update call status with history tracking
@@ -319,6 +324,16 @@ export class CallStatusService {
       CallStatus.COMPLETED,
       reason || 'Goal achieved',
     );
+    
+    // Check if goal is achieved and disable retries
+    try {
+      const goalAchieved = await this.retryService.checkCallSuccess(callId);
+      if (goalAchieved) {
+        this.logger.log(`Goal achieved for call ${callId}, retries disabled`);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to check goal achievement for call ${callId}:`, error);
+    }
   }
 
   /**
@@ -326,6 +341,16 @@ export class CallStatusService {
    */
   async markFailed(callId: string, reason?: string): Promise<void> {
     await this.updateStatus(callId, CallStatus.FAILED, reason || 'Call failed');
+    
+    // Try to schedule a retry if configured
+    try {
+      const retryScheduled = await this.retryService.scheduleRetry(callId, reason);
+      if (retryScheduled) {
+        this.logger.log(`Retry scheduled for failed call ${callId}`);
+      }
+    } catch (error) {
+      this.logger.error(`Failed to schedule retry for call ${callId}:`, error);
+    }
   }
 
   /**

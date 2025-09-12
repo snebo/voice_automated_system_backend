@@ -12,6 +12,8 @@ import { TwilioService } from './services/twilio.service';
 import { TextToSpeechService } from './services/text-to-speech.service';
 import { CallStatusService } from './services/call-status.service';
 import { TranscriptService } from './services/transcript.service';
+import { RetryService } from './services/retry.service';
+import { RetryProcessorService } from './services/retry-processor.service';
 
 @Module({
   imports: [ConfigModule],
@@ -28,6 +30,8 @@ import { TranscriptService } from './services/transcript.service';
     TextToSpeechService,
     CallStatusService,
     TranscriptService,
+    RetryService,
+    RetryProcessorService,
   ],
   exports: [
     ColdStartService,
@@ -39,6 +43,8 @@ import { TranscriptService } from './services/transcript.service';
     TextToSpeechService,
     CallStatusService,
     TranscriptService,
+    RetryService,
+    RetryProcessorService,
   ],
 })
 export class VoiceModule {}
