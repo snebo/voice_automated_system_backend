@@ -14,6 +14,7 @@ import {
   TwilioStopEvent,
 } from './interfaces/twilio.interfaces';
 import { RealtimeClientService } from './realtime-client.service';
+import { isValidStreamToken } from '../security/stream-token';
 import { RedisService } from './redis.service';
 import { TtsPlayerService } from './tts-player.service';
 import { VadService } from './vad.service';
@@ -222,10 +223,6 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
   async handleStartEvent(data: any, client: WebSocket) {
     const meta = this.clientMetadata.get(client);
 
-    // Log the actual data structure from Twilio
-    this.logger.log(`Start event received:`);
-    this.logger.log(JSON.stringify(data, null, 2));
-
     // Twilio sends the start event with this structure
     const streamSid = data.streamSid;
     const start = data.start;
@@ -238,10 +235,15 @@ export class VoiceGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
+    if (!isValidStreamToken(callSid, start.customParameters?.token)) {
+      this.logger.warn(`Rejected media stream with a bad token: ${streamSid}`);
+      (client as unknown as { close: () => void }).close();
+      return;
+    }
+
     this.logger.log(
       `Stream started - CallSid: ${callSid}, StreamSid: ${streamSid}`,
     );
-    this.logger.debug(`Stream metadata: ${JSON.stringify(data)}`);
 
     // Update client metadata with IDs
     if (meta) {

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: voice-automation-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:demo
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_MODE
+        value: demo
+      - key: PUPPETEER_SKIP_DOWNLOAD
+        value: "true"

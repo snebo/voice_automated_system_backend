@@ -78,9 +78,9 @@ export function reduce(
   state: IvrState,
   event: IvrEvent,
   goal?: Goal,
+  now: number = Date.now(),
 ): { state: IvrState; effects: IvrEffect[] } {
   const effects: IvrEffect[] = [];
-  const now = Date.now();
 
   switch (state.type) {
     case 'Idle':

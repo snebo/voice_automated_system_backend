@@ -2,6 +2,40 @@
 
 A sophisticated AI-powered voice automation system that makes outbound calls via Twilio, integrates with OpenAI's real-time API for conversational AI, and includes advanced IVR navigation capabilities.
 
+## Demo mode
+
+The server starts in demo mode unless `APP_MODE=live`. Demo mode plays scripted
+calls to made-up businesses through the same menu logic that live calls use, so
+you can watch it choose a key, reach a person and collect their contact details.
+It places no calls, uses no AI service and needs no database, Redis or keys.
+
+```bash
+npm install
+npm run build
+npm run start:demo
+```
+
+| Route | What it does |
+| --- | --- |
+| `GET /demo/businesses` | Sample businesses and the goals each one supports |
+| `POST /demo/calls` | `{ "businessId", "goal" }`, returns a `callId` |
+| `GET /demo/calls/:callId` | Everything that has happened on the call so far |
+
+The contact details at the end of a demo call are part of the script. Live mode
+extracts them from the transcript with OpenAI.
+
+## Live mode and access control
+
+- Call and scraper routes need an `x-api-key` header matching `API_ACCESS_KEY`,
+  and stay closed if it is not set.
+- `/voice/answer` and `/voice/status` accept only requests signed by Twilio, so
+  `PUBLIC_URL` must be exactly the address Twilio calls.
+- The audio WebSocket accepts only streams carrying a token for that call.
+
+> Live calls are currently not expected to work: this code uses OpenAI's beta
+> Realtime API and the `gpt-4o-realtime-preview` models, which OpenAI retired
+> in May 2026. Moving to the current API is still to be done.
+
 ## 🚀 Features
 
 - **Intelligent Outbound Calling**: Automated voice calls with goal-oriented conversation management
@@ -43,10 +77,8 @@ A sophisticated AI-powered voice automation system that makes outbound calls via
 - `POST /voice/status` - Handle call status updates
 - `WebSocket /voice/stream` - Real-time audio streaming endpoint
 
-### Health & Testing
+### Health
 - `GET /healthz` - Health check endpoint
-- `POST /test/ivr/simulate-transcript` - Simulate IVR transcript for testing
-- `POST /test/ivr/simulate-dtmf` - Simulate DTMF input for testing
 
 ## ⚙️ Setup & Installation
 

@@ -72,6 +72,7 @@ describe('IVR State Machine', () => {
         type: 'ListeningPrompt',
         acc: 'Press 1 for sales',
         startedAt: Date.now(),
+        lastHeardAt: Date.now(),
       };
       const event: IvrEvent = {
         kind: 'asr.partial',
@@ -91,6 +92,7 @@ describe('IVR State Machine', () => {
         type: 'ListeningPrompt',
         acc: 'Press 1 for sales',
         startedAt: Date.now() - 1000, // 1 second ago
+        lastHeardAt: Date.now() - 1000,
       };
       const event: IvrEvent = { kind: 'timeout' };
 
@@ -169,6 +171,7 @@ describe('IVR State Machine', () => {
         type: 'ListeningPrompt',
         acc: '',
         startedAt: Date.now(),
+        lastHeardAt: Date.now(),
       };
       const event: IvrEvent = { kind: 'human.detected' };
 
@@ -184,6 +187,7 @@ describe('IVR State Machine', () => {
         type: 'ListeningPrompt',
         acc: '',
         startedAt: Date.now(),
+        lastHeardAt: Date.now(),
       };
       const event: IvrEvent = {
         kind: 'asr.final',
@@ -202,6 +206,7 @@ describe('IVR State Machine', () => {
         type: 'ListeningPrompt',
         acc: 'b'.repeat(600),
         startedAt: Date.now(),
+        lastHeardAt: Date.now(),
       };
       const event: IvrEvent = { kind: 'asr.partial', text: longText };
 

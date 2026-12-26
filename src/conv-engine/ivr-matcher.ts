@@ -235,10 +235,9 @@ function findBestMatch(promptText: string, goal?: Goal): MatchResult {
   matches.sort((a, b) => b.score - a.score);
   const best = matches[0];
 
-  // Lower threshold when no goal, or accept higher scores with goal
+  // With a goal, only press a key that plausibly leads to it. Without one,
+  // take the best option on offer.
   if (goal && best.score < 0.5) {
-    return { action: null, score: best.score };
-  } else if (!goal && best.score < 0.6) {
     return { action: null, score: best.score };
   }
 
@@ -255,7 +254,7 @@ export function matchPrompt(promptText: string, goal?: Goal): MatchResult {
 
   // First try matching the full text
   const fullMatch = findBestMatch(normalizedText, goal);
-  if (fullMatch.action && fullMatch.score >= 0.6) {
+  if (fullMatch.action && (!goal || fullMatch.score >= 0.6)) {
     return fullMatch;
   }
 

@@ -160,6 +160,13 @@ export class IvrOrchestratorService {
 
       await this.saveState(callSid, nextState);
 
+      // The reducer picks a menu option on the event after it enters
+      // Deciding. Do that now, or the call waits for more speech.
+      if (nextState.type === 'Deciding' && state.type !== 'Deciding') {
+        await this.handleEvent(callSid, callId, { kind: 'timeout' });
+        return;
+      }
+
       // Schedule appropriate timer for the new state
       this.scheduleNextTimer(callSid, callId, nextState);
 

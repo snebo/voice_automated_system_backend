@@ -2,6 +2,7 @@ import { Logger, LogLevel } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
+import { appMode } from './app-mode';
 
 async function bootstrap() {
   // Configure log level based on environment variable
@@ -29,7 +30,7 @@ async function bootstrap() {
   logger.log('Starting backend...');
   logger.log(`Log level set to: ${logLevel} (${logLevels.join(', ')})`);
 
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create(AppModule.register(), {
     logger: logLevels,
   });
 
@@ -48,8 +49,6 @@ async function bootstrap() {
   const url = await app.getUrl();
 
   logger.log(`app listening on ${url}`);
-  logger.log(
-    `websocket endpoint: ws://localhost:${process.env.PORT}/voice/stream`,
-  );
+  logger.log(`Running in ${appMode()} mode`);
 }
 bootstrap();

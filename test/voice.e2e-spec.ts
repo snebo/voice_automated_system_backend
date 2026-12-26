@@ -4,13 +4,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { HealthzResponse } from 'src/common/interfaces';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { signatureFor } from './twilio-sign';
 
 describe('Voice Endpoints (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [AppModule.register('live')],
     }).compile();
 
     app = moduleFixture.createNestApplication();
@@ -32,6 +33,7 @@ describe('Voice Endpoints (e2e)', () => {
 
       const response = await request(app.getHttpServer())
         .post('/voice/answer')
+        .set('x-twilio-signature', signatureFor('/voice/answer'))
         .expect(200)
         .expect('Content-Type', /text\/xml/);
 
@@ -47,6 +49,7 @@ describe('Voice Endpoints (e2e)', () => {
     it('should return valid TwiML structure', async () => {
       const response = await request(app.getHttpServer())
         .post('/voice/answer')
+        .set('x-twilio-signature', signatureFor('/voice/answer'))
         .expect(200);
 
       expect(response.text).toMatch(
@@ -69,6 +72,7 @@ describe('Voice Endpoints (e2e)', () => {
         ts: expect.stringMatching(
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
         ),
+        mode: 'live',
       });
     });
   });
