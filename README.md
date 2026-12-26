@@ -1,5 +1,10 @@
 # Voice Service Backend
 
+**Live demo:** https://voice-automated-system-frontend.vercel.app  
+**API:** https://voice-automated-system-backend-1.onrender.com/demo/businesses
+
+The API runs on a free server, so the first request can take about a minute.
+
 A sophisticated AI-powered voice automation system that makes outbound calls via Twilio, integrates with OpenAI's real-time API for conversational AI, and includes advanced IVR navigation capabilities.
 
 ## Demo mode
