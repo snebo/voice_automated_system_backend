@@ -3,13 +3,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { resetDb } from './db-utils';
+import { signatureFor } from './twilio-sign';
 
 jest.mock('twilio', () => {
   let counter = 0;
 
   const mockTwiml = {
     say: jest.fn(),
-    connect: jest.fn().mockReturnValue({ stream: jest.fn() }),
+    connect: jest.fn().mockReturnValue({ stream: jest.fn().mockReturnValue({ parameter: jest.fn() }) }),
     toString: jest
       .fn()
       .mockReturnValue(
@@ -43,7 +44,7 @@ describe('Calls Endpoints (e2e)', () => {
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [AppModule.register('live')],
     }).compile();
 
     app = moduleFixture.createNestApplication();
@@ -66,6 +67,7 @@ describe('Calls Endpoints (e2e)', () => {
 
       const response = await request(app.getHttpServer())
         .post('/calls/start')
+        .set('x-api-key', 'e2e-key')
         .send({
           to: '+15551234567',
           hospital: 'Test Hospital',
@@ -80,6 +82,7 @@ describe('Calls Endpoints (e2e)', () => {
     it('should accept calls without hospital parameter', async () => {
       const response = await request(app.getHttpServer())
         .post('/calls/start')
+        .set('x-api-key', 'e2e-key')
         .send({
           to: '+15551234567',
         })
@@ -93,6 +96,7 @@ describe('Calls Endpoints (e2e)', () => {
     it('should return TwiML with greeting on answer', async () => {
       const response = await request(app.getHttpServer())
         .post('/voice/answer')
+        .set('x-twilio-signature', signatureFor('/voice/answer'))
         .expect(200)
         .expect('Content-Type', /text\/xml/);
 
@@ -108,7 +112,9 @@ describe('Calls Endpoints (e2e)', () => {
     it('should respond with greeting within performance threshold', async () => {
       const startTime = Date.now();
 
-      await request(app.getHttpServer()).post('/voice/answer').expect(200);
+      await request(app.getHttpServer()).post('/voice/answer')
+        .set('x-twilio-signature', signatureFor('/voice/answer'))
+        .expect(200);
 
       const responseTime = Date.now() - startTime;
 

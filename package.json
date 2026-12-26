@@ -20,7 +20,8 @@
     "test:e2e": "cross-env NODE_ENV=test dotenv -e .env.development.test -- jest --config ./test/jest-e2e.json --runInBand",
     "db:migrate": "prisma migrate deploy",
     "db:generate": "prisma generate",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "start:demo": "node dist/src/main"
   },
   "dependencies": {
     "@nestjs/cli": "^11.0.0",

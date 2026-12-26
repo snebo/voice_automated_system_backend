@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as twilio from 'twilio';
 import { RedisService } from '../redis.service';
+import { signStream } from '../../security/stream-token';
 
 @Injectable()
 export class TwilioService {
@@ -23,9 +24,10 @@ export class TwilioService {
       twiml.play({ digits });
 
       const connect = twiml.connect();
-      connect.stream({
+      const stream = connect.stream({
         url: wsUrl,
       });
+      stream.parameter({ name: 'token', value: signStream(callSid) });
 
       const twimlString = twiml.toString();
 

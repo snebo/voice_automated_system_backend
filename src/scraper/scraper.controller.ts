@@ -1,4 +1,13 @@
-import { Controller, Get, Query, Post, Body, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiKeyGuard } from '../security/api-key.guard';
 import { ScraperService } from './scraper.service';
 import { BusinessService, BusinessFilters } from './business.service';
 
@@ -8,6 +17,7 @@ import { BusinessService, BusinessFilters } from './business.service';
  * based on various search criteria like business type and location.
  */
 @Controller('scraper')
+@UseGuards(ApiKeyGuard)
 export class ScraperController {
   /**
    * Constructor injects the ScraperService and BusinessService dependencies

@@ -5,7 +5,7 @@ import { CallStatus, SpeakerRole } from '@prisma/client';
 import { EventEmitter } from 'events';
 import * as WebSocket from 'ws';
 // Removed resampling import - keeping audio at native 8kHz
-import { isOpen } from 'src/common/helpers/websocket';
+import { isOpen } from '../common/helpers/websocket';
 import { ColdStartService } from './cold-start.service';
 import { RedisService } from './redis.service';
 import { CallStatusService } from './services/call-status.service';
@@ -96,9 +96,6 @@ export class RealtimeClientService {
     // Create WebSocket connection to OpenAI with model parameter
     const wsUrl = `wss://api.openai.com/v1/realtime?model=${model}`;
     this.logger.debug(`Connecting to OpenAI Realtime: ${wsUrl}`);
-    this.logger.debug(
-      `Using API key: ${apiKey ? `${apiKey.substring(0, 10)}...` : 'MISSING'}`,
-    );
 
     const ws = new WebSocket(wsUrl, {
       headers: {
